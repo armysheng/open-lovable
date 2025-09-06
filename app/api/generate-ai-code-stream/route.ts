@@ -20,12 +20,45 @@ const anthropic = createAnthropic({
   baseURL: process.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com/v1',
 });
 
+// 创建代理配置的fetch函数
+const createProxyFetch = () => {
+  const proxyUrl = process.env.https_proxy || process.env.HTTPS_PROXY || 'http://127.0.0.1:7890';
+  
+  return async (url: string, init: any) => {
+    console.log(`[Google AI] Attempting connection to ${url} via proxy ${proxyUrl}`);
+    
+    try {
+      // 使用默认fetch但增加超时时间
+      return await fetch(url, {
+        ...init,
+        signal: AbortSignal.timeout(60000), // 60秒超时
+      });
+    } catch (error) {
+      console.error(`[Google AI] Fetch failed: ${error.message}`);
+      throw error;
+    }
+  };
+};
+
 const googleGenerativeAI = createGoogleGenerativeAI({
   apiKey: process.env.GEMINI_API_KEY,
+  fetch: createProxyFetch(),
 });
 
 const openai = createOpenAI({
   apiKey: process.env.OPENAI_API_KEY,
+});
+
+// Moonshot AI client using OpenAI-compatible API
+const moonshot = createOpenAI({
+  apiKey: process.env.MOONSHOT_API_KEY,
+  baseURL: 'https://api.moonshot.cn/v1',
+});
+
+// SiliconFlow AI client using OpenAI-compatible API
+const siliconflow = createOpenAI({
+  apiKey: process.env.SILICONFLOW_API_KEY,
+  baseURL: 'https://api.siliconflow.cn/v1',
 });
 
 // Helper function to analyze user preferences from conversation history
@@ -1155,14 +1188,31 @@ CRITICAL: When files are provided in the context:
         const isAnthropic = model.startsWith('anthropic/');
         const isGoogle = model.startsWith('google/');
         const isOpenAI = model.startsWith('openai/gpt-5');
-        const modelProvider = isAnthropic ? anthropic : (isOpenAI ? openai : (isGoogle ? googleGenerativeAI : groq));
+        const isMoonshot = model.startsWith('moonshotai/');
+        const isSiliconFlow = model.startsWith('siliconflow/');
+        
+        const modelProvider = isAnthropic ? anthropic : 
+                             (isOpenAI ? openai : 
+                             (isGoogle ? googleGenerativeAI : 
+                             (isMoonshot ? moonshot : 
+                             (isSiliconFlow ? siliconflow : groq))));
+        
         const actualModel = isAnthropic ? model.replace('anthropic/', '') : 
                            (model === 'openai/gpt-5') ? 'gpt-5' :
-                           (isGoogle ? model.replace('google/', '') : model);
+                           (isGoogle ? model.replace('google/', '') : 
+                           (isMoonshot ? model.replace('moonshotai/', '') : 
+                           (isSiliconFlow ? model.replace('siliconflow/', '') : model)));
 
         // Make streaming API call with appropriate provider
+        // For Moonshot and SiliconFlow, explicitly use chat method to ensure /v1/chat/completions endpoint
+        const languageModel = isMoonshot ? 
+          (moonshot as any).chat(actualModel) : 
+          (isSiliconFlow ? 
+          (siliconflow as any).chat(actualModel) : 
+          modelProvider(actualModel));
+          
         const streamOptions: any = {
-          model: modelProvider(actualModel),
+          model: languageModel,
           messages: [
             { 
               role: 'system', 
@@ -1231,7 +1281,12 @@ It's better to have 3 complete files than 10 incomplete files.`
         
         // Add temperature for non-reasoning models
         if (!model.startsWith('openai/gpt-5')) {
-          streamOptions.temperature = 0.7;
+          // Use recommended temperature for Moonshot models
+          if (isMoonshot) {
+            streamOptions.temperature = 0.6; // Recommended by Moonshot AI
+          } else {
+            streamOptions.temperature = 0.7;
+          }
         }
         
         // Add reasoning effort for GPT-5 models

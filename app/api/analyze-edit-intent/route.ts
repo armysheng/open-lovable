@@ -21,6 +21,43 @@ const openai = createOpenAI({
   baseURL: process.env.OPENAI_BASE_URL,
 });
 
+// 创建代理配置的fetch函数
+const createProxyFetch = () => {
+  const proxyUrl = process.env.https_proxy || process.env.HTTPS_PROXY || 'http://127.0.0.1:7890';
+  
+  return async (url: string, init: any) => {
+    console.log(`[Google AI] Attempting connection to ${url} via proxy ${proxyUrl}`);
+    
+    try {
+      // 使用默认fetch但增加超时时间
+      return await fetch(url, {
+        ...init,
+        signal: AbortSignal.timeout(60000), // 60秒超时
+      });
+    } catch (error) {
+      console.error(`[Google AI] Fetch failed: ${error.message}`);
+      throw error;
+    }
+  };
+};
+
+const googleGenerativeAI = createGoogleGenerativeAI({
+  apiKey: process.env.GEMINI_API_KEY,
+  fetch: createProxyFetch(),
+});
+
+// Moonshot AI client using OpenAI-compatible API
+const moonshot = createOpenAI({
+  apiKey: process.env.MOONSHOT_API_KEY,
+  baseURL: 'https://api.moonshot.cn/v1',
+});
+
+// SiliconFlow AI client using OpenAI-compatible API
+const siliconflow = createOpenAI({
+  apiKey: process.env.SILICONFLOW_API_KEY,
+  baseURL: 'https://api.siliconflow.cn/v1',
+});
+
 // Schema for the AI's search plan - not file selection!
 const searchPlanSchema = z.object({
   editType: z.enum([
@@ -104,7 +141,11 @@ export async function POST(request: NextRequest) {
         aiModel = openai(model.replace('openai/', ''));
       }
     } else if (model.startsWith('google/')) {
-      aiModel = createGoogleGenerativeAI(model.replace('google/', ''));
+      aiModel = googleGenerativeAI(model.replace('google/', ''));
+    } else if (model.startsWith('moonshotai/')) {
+      aiModel = (moonshot as any).chat(model.replace('moonshotai/', ''));
+    } else if (model.startsWith('siliconflow/')) {
+      aiModel = (siliconflow as any).chat(model.replace('siliconflow/', ''));
     } else {
       // Default to groq if model format is unclear
       aiModel = groq(model);

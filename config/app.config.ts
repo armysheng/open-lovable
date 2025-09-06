@@ -28,22 +28,24 @@ export const appConfig = {
   // AI Model Configuration
   ai: {
     // Default AI model
-    defaultModel: 'moonshotai/kimi-k2-instruct',
+    defaultModel: 'moonshotai/kimi-k2-0711-preview',
     
     // Available models
     availableModels: [
       'openai/gpt-5',
-      'moonshotai/kimi-k2-instruct',
+      'moonshotai/kimi-k2-0711-preview',
       'anthropic/claude-sonnet-4-20250514',
-      'google/gemini-2.5-pro'
+      'google/gemini-2.5-pro',
+      'siliconflow/deepseek-ai/DeepSeek-V3.1'
     ],
     
     // Model display names
     modelDisplayNames: {
       'openai/gpt-5': 'GPT-5',
-      'moonshotai/kimi-k2-instruct': 'Kimi K2 Instruct',
+      'moonshotai/kimi-k2-0711-preview': 'Kimi K2 Preview',
       'anthropic/claude-sonnet-4-20250514': 'Sonnet 4',
-      'google/gemini-2.5-pro': 'Gemini 2.5 Pro'
+      'google/gemini-2.5-pro': 'Gemini 2.5 Pro',
+      'siliconflow/deepseek-ai/DeepSeek-V3.1': 'DeepSeek V3.1'
     },
     
     // Temperature settings for non-reasoning models
