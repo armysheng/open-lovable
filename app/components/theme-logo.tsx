@@ -12,25 +12,19 @@ export function ThemeLogo() {
   }, [])
 
   if (!mounted) {
-    // Return light theme logo by default to avoid hydration mismatch
+    // Return light theme text by default to avoid hydration mismatch
     return (
-      <img
-        src="/firecrawl-logo-with-fire.webp"
-        alt="Firecrawl"
-        className="h-8 w-auto"
-      />
+      <span className="text-2xl font-bold text-gray-900">
+        Open Lovable
+      </span>
     )
   }
 
-  const logoSrc = theme === "dark" 
-    ? "/firecrawl-logo-with-fire-dark.webp" 
-    : "/firecrawl-logo-with-fire.webp"
-
   return (
-    <img
-      src={logoSrc}
-      alt="Firecrawl"
-      className="h-8 w-auto"
-    />
+    <span className={`text-2xl font-bold transition-colors ${
+      theme === "dark" ? "text-white" : "text-gray-900"
+    }`}>
+      Open Lovable
+    </span>
   )
 }

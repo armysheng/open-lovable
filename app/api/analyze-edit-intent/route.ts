@@ -21,29 +21,8 @@ const openai = createOpenAI({
   baseURL: process.env.OPENAI_BASE_URL,
 });
 
-// 创建代理配置的fetch函数
-const createProxyFetch = () => {
-  const proxyUrl = process.env.https_proxy || process.env.HTTPS_PROXY || 'http://127.0.0.1:7890';
-  
-  return async (url: string, init: any) => {
-    console.log(`[Google AI] Attempting connection to ${url} via proxy ${proxyUrl}`);
-    
-    try {
-      // 使用默认fetch但增加超时时间
-      return await fetch(url, {
-        ...init,
-        signal: AbortSignal.timeout(60000), // 60秒超时
-      });
-    } catch (error) {
-      console.error(`[Google AI] Fetch failed: ${error.message}`);
-      throw error;
-    }
-  };
-};
-
 const googleGenerativeAI = createGoogleGenerativeAI({
   apiKey: process.env.GEMINI_API_KEY,
-  fetch: createProxyFetch(),
 });
 
 // Moonshot AI client using OpenAI-compatible API

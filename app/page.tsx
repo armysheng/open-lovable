@@ -49,7 +49,7 @@ export default function AISandboxPage() {
   });
   const [showHomeScreen, setShowHomeScreen] = useState(true);
   const [homeScreenFading, setHomeScreenFading] = useState(false);
-  const [projectDescription, setProjectDescription] = useState('');
+  const [projectDescription, setProjectDescription] = useState('凡人修仙传官网');
   const [activeTab, setActiveTab] = useState<'generation' | 'preview'>('preview');
   const [showLoadingBackground, setShowLoadingBackground] = useState(false);
   const [loadingStage, setLoadingStage] = useState<'gathering' | 'planning' | 'generating' | null>(null);
@@ -131,9 +131,31 @@ export default function AISandboxPage() {
       try {
         if (sandboxIdParam) {
           console.log('[home] Attempting to restore sandbox:', sandboxIdParam);
-          // For now, just create a new sandbox - you could enhance this to actually restore
-          // the specific sandbox if your backend supports it
-          await createSandbox(true);
+          // Restore existing sandbox by setting the sandbox data
+          const sandboxUrl = `https://5173-${sandboxIdParam}.e2b.app`;
+          console.log('[home] Restoring sandbox with URL:', sandboxUrl);
+          
+          setSandboxData({
+            sandboxId: sandboxIdParam,
+            url: sandboxUrl,
+            success: true,
+            message: 'Sandbox restored from URL'
+          });
+          
+          updateStatus('Checking sandbox...', false);
+          
+          // Skip the home screen since we're restoring
+          setShowHomeScreen(false);
+          
+          // Show loading state while checking
+          setShowLoadingBackground(true);
+          
+          // Wait for sandbox to be ready before setting iframe URL
+          console.log('[home] Waiting for sandbox to be ready...');
+          setTimeout(async () => {
+            await waitForSandboxReady(sandboxUrl);
+            setShowLoadingBackground(false);
+          }, 1000);
         } else {
           console.log('[home] No sandbox in URL, creating new sandbox automatically...');
           await createSandbox(true);
@@ -191,8 +213,8 @@ export default function AISandboxPage() {
     setChatMessages([]);
     addChatMessage(`Creating your project: "${projectDescription}"`, 'system');
     
-    // Start creating sandbox
-    const sandboxPromise = !sandboxData ? createSandbox(true) : Promise.resolve();
+    // Wait for existing sandbox to be ready (created by useEffect)
+    console.log('[handleProjectSubmit] Current sandboxData:', sandboxData);
     
     // Set loading stage
     setLoadingStage('planning');
@@ -202,8 +224,15 @@ export default function AISandboxPage() {
       setShowHomeScreen(false);
       setHomeScreenFading(false);
       
-      // Wait for sandbox to be ready
-      await sandboxPromise;
+      // If no sandbox exists, create one now and wait for it
+      let effectiveSandboxData = sandboxData;
+      if (!effectiveSandboxData) {
+        console.log('[handleProjectSubmit] No sandbox found, creating one now...');
+        effectiveSandboxData = await createSandbox(true);
+        console.log('[handleProjectSubmit] Sandbox created and ready:', effectiveSandboxData.sandboxId);
+      } else {
+        console.log('[handleProjectSubmit] Using existing sandbox:', effectiveSandboxData.sandboxId);
+      }
       
       // Store project requirements in conversation context
       setConversationContext(prev => ({
@@ -222,7 +251,7 @@ export default function AISandboxPage() {
       
       try {
         // Generate project based on description
-        await generateProjectFromDescription(projectDescription);
+        await generateProjectFromDescription(projectDescription, effectiveSandboxData);
         
         addChatMessage(
           `Successfully created your React app! The project is now ready, and you can ask me to modify or add features as needed.`,
@@ -244,23 +273,25 @@ export default function AISandboxPage() {
   };
 
   // New function to generate project from description
-  const generateProjectFromDescription = async (description: string) => {
+  const generateProjectFromDescription = async (description: string, explicitSandboxData?: any) => {
     const prompt = `Create a complete React application based on the following project description:
 
 PROJECT DESCRIPTION:
 ${description}
 
-REQUIREMENTS:
+CRITICAL REQUIREMENTS:
 1. Create a COMPLETE React application with App.jsx as the main component
 2. App.jsx MUST import and render all other components
-3. Implement all features and functionality described in the project description
-4. Use a modern, professional design with excellent user experience
-5. Make it fully responsive for all device sizes
-6. Include hover effects and smooth transitions
-7. Create separate components for major sections and features
-8. Use semantic HTML5 elements for accessibility
-9. Use Tailwind CSS for ALL styling (no custom CSS files)
-10. Make sure the app actually renders visible content
+3. MANDATORY: Create EVERY SINGLE component file that App.jsx imports - NO missing files allowed
+4. VERIFY: Every import statement in App.jsx must have a corresponding component file
+5. Implement all features and functionality described in the project description
+6. Use a modern, professional design with excellent user experience
+7. Make it fully responsive for all device sizes
+8. Include hover effects and smooth transitions
+9. Create separate components for major sections and features
+10. Use semantic HTML5 elements for accessibility
+11. Use Tailwind CSS for ALL styling (no custom CSS files)
+12. Make sure the app actually renders visible content WITHOUT any compilation errors
 
 STYLING GUIDELINES:
 - Use a clean, modern design system
@@ -270,7 +301,7 @@ STYLING GUIDELINES:
 - Add subtle animations and micro-interactions
 - Ensure high contrast for accessibility
 
-IMPORTANT CONSTRAINTS:
+CRITICAL CONSTRAINTS:
 - DO NOT use React Router or any routing libraries
 - Use regular <a> tags with href="#section" for navigation
 - This is a single-page application, no routing needed
@@ -280,7 +311,19 @@ IMPORTANT CONSTRAINTS:
 - Make sure the app actually renders visible content
 - Create ALL components that you reference in imports
 
-Focus on creating a professional, fully-functional application that meets all the described requirements.`;
+VALIDATION CHECKLIST (MUST VERIFY):
+1. Count all import statements in App.jsx
+2. Create the exact same number of component files
+3. Each component file must export a default React component
+4. Each component must render actual content (not empty divs)
+5. All components must use Tailwind CSS classes
+6. Test mentally: "Will this compile without errors?"
+
+EXAMPLE STRUCTURE:
+If App.jsx imports: Header, Hero, About, Contact
+Then you MUST create: Header.jsx, Hero.jsx, About.jsx, Contact.jsx
+
+Focus on creating a professional, fully-functional application that COMPILES AND RUNS WITHOUT ANY ERRORS.`;
 
     setGenerationProgress(prev => ({
       isGenerating: true,
@@ -304,7 +347,7 @@ Focus on creating a professional, fully-functional application that meets all th
         prompt,
         model: aiModel,
         context: {
-          sandboxId: sandboxData?.sandboxId,
+          sandboxId: (explicitSandboxData || sandboxData)?.sandboxId,
           structure: structureContent,
           conversationContext: conversationContext
         }
@@ -398,7 +441,7 @@ Focus on creating a professional, fully-functional application that meets all th
                 return updatedState;
               });
             } else if (data.type === 'complete') {
-              generatedCode = data.code || generatedCode;
+              generatedCode = data.generatedCode || generatedCode;
               
               // Final completion
               setGenerationProgress(prev => ({
@@ -417,8 +460,23 @@ Focus on creating a professional, fully-functional application that meets all th
     }
 
     // Apply generated code to sandbox
-    if (sandboxData && generatedCode) {
-      await applyGeneratedCode(generatedCode, false);
+    const effectiveSandboxData = explicitSandboxData || sandboxData;
+    console.log('[generateProjectFromDescription] About to apply code:');
+    console.log('[generateProjectFromDescription] - effectiveSandboxData:', !!effectiveSandboxData);
+    console.log('[generateProjectFromDescription] - sandboxId:', effectiveSandboxData?.sandboxId);
+    console.log('[generateProjectFromDescription] - generatedCode length:', generatedCode?.length);
+    console.log('[generateProjectFromDescription] - generatedCode preview:', generatedCode?.substring(0, 200));
+    
+    if (effectiveSandboxData && generatedCode) {
+      console.log('[generateProjectFromDescription] Calling applyGeneratedCode...');
+      await applyGeneratedCode(generatedCode, false, effectiveSandboxData);
+      console.log('[generateProjectFromDescription] applyGeneratedCode completed');
+    } else {
+      console.error('[generateProjectFromDescription] Missing requirements for code application:', {
+        hasEffectiveSandboxData: !!effectiveSandboxData,
+        hasGeneratedCode: !!generatedCode,
+        sandboxId: effectiveSandboxData?.sandboxId
+      });
     }
 
     // Update conversation context with generated code
@@ -426,6 +484,45 @@ Focus on creating a professional, fully-functional application that meets all th
       ...prev,
       lastGeneratedCode: generatedCode
     }));
+  };
+
+  // Helper function to wait for sandbox to be ready
+  const waitForSandboxReady = async (sandboxUrl: string) => {
+    console.log('[waitForSandboxReady] Checking sandbox:', sandboxUrl);
+    const maxAttempts = 30; // 30 attempts = 30 seconds max wait
+    let attempts = 0;
+    
+    while (attempts < maxAttempts) {
+      try {
+        console.log(`[waitForSandboxReady] Attempt ${attempts + 1}/${maxAttempts}`);
+        
+        // Try to fetch the sandbox URL
+        const response = await fetch(sandboxUrl);
+        if (response.ok) {
+          console.log('[waitForSandboxReady] Sandbox is ready!');
+          
+          // Now set the iframe URL
+          if (iframeRef.current) {
+            console.log('[waitForSandboxReady] Setting iframe URL');
+            iframeRef.current.src = sandboxUrl;
+          }
+          
+          updateStatus('Sandbox ready', true);
+          addChatMessage('沙盒已恢复并准备就绪！', 'system');
+          return;
+        }
+      } catch (error) {
+        console.log(`[waitForSandboxReady] Attempt ${attempts + 1} failed:`, error.message);
+      }
+      
+      attempts++;
+      // Wait 1 second before next attempt
+      await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+    
+    // If we get here, sandbox didn't become ready
+    console.error('[waitForSandboxReady] Sandbox failed to become ready after', maxAttempts, 'attempts');
+    addChatMessage('沙盒恢复失败，请尝试刷新页面或创建新的项目。', 'error');
   };
 
   // Helper function to add chat messages
@@ -554,6 +651,10 @@ Focus on creating a professional, fully-functional application that meets all th
             iframeRef.current.src = data.url;
           }
         }, 100);
+        
+        // Return the sandbox data for immediate use
+        console.log('[createSandbox] Returning sandbox data for immediate use');
+        return data;
       } else {
         throw new Error(data.error || 'Unknown error');
       }
@@ -562,12 +663,22 @@ Focus on creating a professional, fully-functional application that meets all th
       updateStatus('Error', false);
       log(`Failed to create sandbox: ${error.message}`, 'error');
       addChatMessage(`Failed to create sandbox: ${error.message}`, 'system');
+      throw error; // Re-throw to handle in calling function
     } finally {
       setLoading(false);
     }
   };
 
-  const applyGeneratedCode = async (code: string, isEdit: boolean = false) => {
+  const applyGeneratedCode = async (code: string, isEdit: boolean = false, explicitSandboxData?: any) => {
+    console.log('[applyGeneratedCode] FUNCTION CALLED!');
+    const effectiveSandboxData = explicitSandboxData || sandboxData;
+    console.log('[applyGeneratedCode] Parameters:', {
+      codeLength: code?.length,
+      isEdit,
+      sandboxId: effectiveSandboxData?.sandboxId,
+      codePreview: code?.substring(0, 200)
+    });
+    
     setLoading(true);
     log('Applying AI-generated code...');
     
@@ -591,7 +702,7 @@ Focus on creating a professional, fully-functional application that meets all th
           response: code,
           isEdit: isEdit,
           packages: pendingPackages,
-          sandboxId: sandboxData?.sandboxId // Pass the sandbox ID to ensure proper connection
+          sandboxId: effectiveSandboxData?.sandboxId // Pass the sandbox ID to ensure proper connection
         })
       });
       
@@ -684,7 +795,7 @@ Focus on creating a professional, fully-functional application that meets all th
             });
             
             // Force refresh the iframe to show new files
-            if (sandboxData?.sandboxId && results.filesCreated.length > 0) {
+            if (effectiveSandboxData?.sandboxId && results.filesCreated.length > 0) {
               setTimeout(() => {
                 if (iframeRef.current) {
                   iframeRef.current.src = iframeRef.current.src;
@@ -716,6 +827,50 @@ Focus on creating a professional, fully-functional application that meets all th
     } finally {
       setLoading(false);
       setCodeApplicationState({ stage: null });
+    }
+  };
+
+  // Handle continue conversation
+  const handleContinueConversation = async (message: string) => {
+    console.log('[handleContinueConversation] User message:', message);
+    
+    // Add user message to chat
+    addChatMessage(message, 'user');
+    
+    // Show loading
+    setLoading(true);
+    addChatMessage('正在处理您的请求...', 'system');
+    
+    try {
+      // Create enhanced prompt for continuation
+      const continuationPrompt = `The user has an existing React project and wants to make changes. Here's the context:
+
+CURRENT PROJECT: ${conversationContext.currentProject}
+
+USER REQUEST: ${message}
+
+EXISTING CONVERSATION CONTEXT: The user already has a React application, but there might be compilation errors or missing components.
+
+INSTRUCTIONS:
+1. If the user mentions "编译错误" or "修复错误", analyze what might be wrong and generate missing components
+2. If the user asks for new features, add them to the existing structure
+3. Always create complete, working components
+4. Maintain the same Tailwind CSS styling approach
+5. CRITICAL: Create ALL component files that you reference in imports
+6. VALIDATION: Every import must have a corresponding component file
+
+Generate the necessary code changes or additions to address the user's request. Make sure all components compile without errors.`;
+
+      // Generate response using existing function
+      await generateProjectFromDescription(continuationPrompt, sandboxData);
+      
+      addChatMessage('已完成您的请求！请检查预览区域的更新。', 'ai');
+      
+    } catch (error: any) {
+      console.error('[handleContinueConversation] Error:', error);
+      addChatMessage(`处理请求时出错: ${error.message}`, 'error');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -813,6 +968,42 @@ Focus on creating a professional, fully-functional application that meets all th
                 ))}
               </div>
             </div>
+            
+            {/* Continue conversation input */}
+            {!showHomeScreen && sandboxData && (
+              <div className="p-4 border-t border-border">
+                <div className="flex space-x-2">
+                  <input
+                    type="text"
+                    placeholder="继续对话... 比如：修复编译错误，添加更多组件"
+                    className="flex-1 px-3 py-2 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        const input = e.target as HTMLInputElement;
+                        const message = input.value.trim();
+                        if (message) {
+                          handleContinueConversation(message);
+                          input.value = '';
+                        }
+                      }
+                    }}
+                  />
+                  <button
+                    onClick={() => {
+                      const input = document.querySelector('input[placeholder*="继续对话"]') as HTMLInputElement;
+                      const message = input?.value.trim();
+                      if (message) {
+                        handleContinueConversation(message);
+                        input.value = '';
+                      }
+                    }}
+                    className="px-4 py-2 text-sm bg-blue-600 text-white rounded-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    发送
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
           
           {/* Main content area - Preview */}
@@ -866,6 +1057,25 @@ Focus on creating a professional, fully-functional application that meets all th
                   src={sandboxData.url}
                   className="w-full h-full border-0"
                   title="Sandbox Preview"
+                  onLoad={(e) => {
+                    const iframe = e.target as HTMLIFrameElement;
+                    try {
+                      // Check if the iframe content has Vite error overlay
+                      const iframeDoc = iframe.contentDocument;
+                      if (iframeDoc) {
+                        const errorOverlay = iframeDoc.querySelector('#vite-error-overlay');
+                        if (errorOverlay) {
+                          console.log('[iframe] Detected Vite compilation error');
+                          addChatMessage(
+                            '⚠️ 检测到编译错误！这通常是因为代码生成不完整。您可以在下方输入框中说"修复编译错误"来让AI补充缺失的组件。',
+                            'error'
+                          );
+                        }
+                      }
+                    } catch (error) {
+                      // Cross-origin restrictions, ignore
+                    }
+                  }}
                 />
               ) : (
                 <div className="flex items-center justify-center h-full text-gray-500">
