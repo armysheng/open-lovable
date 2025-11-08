@@ -9,6 +9,9 @@ import { motion } from 'framer-motion';
 import CodeApplicationProgress, { type CodeApplicationState } from '@/components/CodeApplicationProgress';
 import { ThemeToggle } from '@/app/components/theme-toggle';
 import { ThemeLogo } from '@/app/components/theme-logo';
+import { WorkspaceHeader } from '@/app/components/workspace/WorkspaceHeader';
+import { PreviewPane } from '@/app/components/workspace/PreviewPane';
+import { useWorkspaceStore } from '@/app/stores/workspace.store';
 
 interface SandboxData {
   sandboxId: string;
@@ -101,6 +104,22 @@ export default function AISandboxPage() {
     files: [],
     lastProcessedPosition: 0
   });
+
+  // 工作区store同步
+  const workspaceStore = useWorkspaceStore();
+  
+  // 同步沙盒数据到工作区store
+  useEffect(() => {
+    if (sandboxData) {
+      workspaceStore.setSandboxData(sandboxData);
+    }
+  }, [sandboxData]);
+  
+  // 同步加载状态到工作区store
+  useEffect(() => {
+    const isCurrentlyLoading = loading || !!loadingStage || showLoadingBackground;
+    workspaceStore.setLoading(isCurrentlyLoading);
+  }, [loading, loadingStage, showLoadingBackground]);
 
   // Clear old conversation data on component mount and create/restore sandbox
   useEffect(() => {
@@ -207,69 +226,69 @@ export default function AISandboxPage() {
     e.preventDefault();
     if (!projectDescription.trim()) return;
     
+    // Start transition animation
     setHomeScreenFading(true);
     
-    // Clear messages and show project creation message
-    setChatMessages([]);
+    // Initialize chat with welcome message
+    setChatMessages([
+      {
+        content: 'Welcome! I can help you create amazing React applications from your ideas. Just describe what you want to build and I\'ll generate it for you!\n\nTip: Be specific about your requirements - mention the type of website, key features, design style, and any special functionality you need.',
+        type: 'system',
+        timestamp: new Date()
+      }
+    ]);
     addChatMessage(`Creating your project: "${projectDescription}"`, 'system');
     
-    // Wait for existing sandbox to be ready (created by useEffect)
-    console.log('[handleProjectSubmit] Current sandboxData:', sandboxData);
-    
-    // Set loading stage
-    setLoadingStage('planning');
+    // Show workspace immediately - no complex timing logic needed
+    setShowHomeScreen(false);
+    setHomeScreenFading(false);
     setActiveTab('preview');
     
-    setTimeout(async () => {
-      setShowHomeScreen(false);
-      setHomeScreenFading(false);
+    // Start project generation
+    await handleProjectSubmitLogic();
+  };
+
+  const handleProjectSubmitLogic = async () => {
+    // If no sandbox exists, create one now and wait for it
+    let effectiveSandboxData = sandboxData;
+    if (!effectiveSandboxData) {
+      effectiveSandboxData = await createSandbox(true);
+    }
+    
+    // Store project requirements in conversation context
+    setConversationContext(prev => ({
+      ...prev,
+      projectRequirements: [...prev.projectRequirements, {
+        description: projectDescription,
+        refinements: [],
+        timestamp: new Date()
+      }],
+      currentProject: projectDescription
+    }));
+    
+    // Set loading stage only when actually generating
+    setLoadingStage('generating');
+    setActiveTab('generation');
+    
+    try {
+      // Generate project based on description
+      await generateProjectFromDescription(projectDescription, effectiveSandboxData);
       
-      // If no sandbox exists, create one now and wait for it
-      let effectiveSandboxData = sandboxData;
-      if (!effectiveSandboxData) {
-        console.log('[handleProjectSubmit] No sandbox found, creating one now...');
-        effectiveSandboxData = await createSandbox(true);
-        console.log('[handleProjectSubmit] Sandbox created and ready:', effectiveSandboxData.sandboxId);
-      } else {
-        console.log('[handleProjectSubmit] Using existing sandbox:', effectiveSandboxData.sandboxId);
-      }
+      addChatMessage(
+        `Successfully created your React app! The project is now ready, and you can ask me to modify or add features as needed.`,
+        'ai',
+        {
+          projectDescription: projectDescription,
+          generatedCode: conversationContext.lastGeneratedCode
+        }
+      );
       
-      // Store project requirements in conversation context
-      setConversationContext(prev => ({
-        ...prev,
-        projectRequirements: [...prev.projectRequirements, {
-          description: projectDescription,
-          refinements: [],
-          timestamp: new Date()
-        }],
-        currentProject: projectDescription
-      }));
-      
-      // Set loading stage to generating
-      setLoadingStage('generating');
-      setActiveTab('generation');
-      
-      try {
-        // Generate project based on description
-        await generateProjectFromDescription(projectDescription, effectiveSandboxData);
-        
-        addChatMessage(
-          `Successfully created your React app! The project is now ready, and you can ask me to modify or add features as needed.`,
-          'ai',
-          {
-            projectDescription: projectDescription,
-            generatedCode: conversationContext.lastGeneratedCode
-          }
-        );
-        
-      } catch (error: any) {
-        console.error('Failed to generate project:', error);
-        addChatMessage(`Failed to generate project: ${error.message}`, 'error');
-      } finally {
-        setLoadingStage(null);
-        setActiveTab('preview');
-      }
-    }, 1000);
+    } catch (error: any) {
+      addChatMessage(`Failed to generate project: ${error.message}`, 'error');
+    } finally {
+      setLoadingStage(null);
+      setActiveTab('preview');
+    }
   };
 
   // New function to generate project from description
@@ -940,7 +959,7 @@ Generate the necessary code changes or additions to address the user's request. 
           {/* Left sidebar for generation progress */}
           <div className="w-80 border-r border-border bg-card flex flex-col">
             <div className="p-4 border-b border-border">
-              <h2 className="font-semibold text-lg">Project: {conversationContext.currentProject}</h2>
+              <h2 className="font-semibold text-lg">Project: {conversationContext.currentProject || 'New Project'}</h2>
             </div>
             
             {/* Generation Progress */}
@@ -1006,29 +1025,45 @@ Generate the necessary code changes or additions to address the user's request. 
             )}
           </div>
           
-          {/* Main content area - Preview */}
+          {/* 工作区 - 新的预览系统 */}
           <div className="flex-1 flex flex-col">
-            {/* Header */}
-            <div className="h-12 border-b border-border bg-card flex items-center px-4">
-              <div className="flex space-x-1">
-                <div className={`px-3 py-1 rounded text-sm font-medium ${
-                  activeTab === 'preview' 
-                    ? 'bg-blue-100 text-blue-700' 
-                    : 'text-gray-600 hover:text-gray-900'
-                }`}>
-                  Preview
+            {/* 工作区头部 */}
+            <WorkspaceHeader />
+            
+            {/* 工作区内容 */}
+            <div className="flex-1 flex" style={{height: 'calc(100vh - 140px)', minHeight: 0}}>
+              {/* 预览区域 */}
+              {(workspaceStore.viewMode === 'preview' || workspaceStore.viewMode === 'split') && (
+                <div className={workspaceStore.viewMode === 'split' ? 'flex-1' : 'flex-1'}>
+                  <PreviewPane />
                 </div>
-              </div>
+              )}
               
-              <div className="ml-auto flex items-center space-x-4 text-sm text-gray-500">
-                {/* AI Model Selector */}
-                <div className="flex items-center space-x-2">
-                  <label className="text-xs font-medium">Model:</label>
+              {/* 编辑器区域 (Phase 2 预留) */}
+              {(workspaceStore.viewMode === 'editor' || workspaceStore.viewMode === 'split') && (
+                <div className={`${workspaceStore.viewMode === 'split' ? 'flex-1 border-l border-gray-200' : 'flex-1'} bg-gray-100 flex items-center justify-center`}>
+                  <div className="text-center">
+                    <div className="text-4xl mb-4">⚡</div>
+                    <h3 className="text-lg font-semibold text-gray-700 mb-2">
+                      代码编辑器 (即将推出)
+                    </h3>
+                    <p className="text-gray-500 text-sm">
+                      Phase 2 将支持 Monaco Editor 和文件管理
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* AI模型选择器 - 移到底部状态栏 */}
+            <div className="bg-gray-50 border-t border-gray-200 px-4 py-2">
+              <div className="flex items-center justify-between text-sm">
+                <div className="flex items-center space-x-4">
+                  <span className="text-gray-500">AI Model:</span>
                   <select 
                     value={aiModel}
                     onChange={(e) => {
                       setAiModel(e.target.value);
-                      // Update URL with new model
                       const newParams = new URLSearchParams(searchParams.toString());
                       newParams.set('model', e.target.value);
                       router.push(`/?${newParams.toString()}`, { scroll: false });
@@ -1042,63 +1077,10 @@ Generate the necessary code changes or additions to address the user's request. 
                     ))}
                   </select>
                 </div>
-                
-                {sandboxData && (
-                  <span>Sandbox: {sandboxData.sandboxId.slice(-8)}</span>
-                )}
+                <div className="text-xs text-gray-400">
+                  Open Lovable AI Builder
+                </div>
               </div>
-            </div>
-            
-            {/* Preview content */}
-            <div className="flex-1 bg-white relative">
-              {sandboxData ? (
-                <iframe
-                  ref={iframeRef}
-                  src={sandboxData.url}
-                  className="w-full h-full border-0"
-                  title="Sandbox Preview"
-                  onLoad={(e) => {
-                    const iframe = e.target as HTMLIFrameElement;
-                    try {
-                      // Check if the iframe content has Vite error overlay
-                      const iframeDoc = iframe.contentDocument;
-                      if (iframeDoc) {
-                        const errorOverlay = iframeDoc.querySelector('#vite-error-overlay');
-                        if (errorOverlay) {
-                          console.log('[iframe] Detected Vite compilation error');
-                          addChatMessage(
-                            '⚠️ 检测到编译错误！这通常是因为代码生成不完整。您可以在下方输入框中说"修复编译错误"来让AI补充缺失的组件。',
-                            'error'
-                          );
-                        }
-                      }
-                    } catch (error) {
-                      // Cross-origin restrictions, ignore
-                    }
-                  }}
-                />
-              ) : (
-                <div className="flex items-center justify-center h-full text-gray-500">
-                  <div className="text-center">
-                    <div className="text-2xl mb-2">🚀</div>
-                    <p>Setting up your development environment...</p>
-                  </div>
-                </div>
-              )}
-              
-              {/* Loading overlay */}
-              {(loadingStage || showLoadingBackground) && (
-                <div className="absolute inset-0 bg-white bg-opacity-90 flex items-center justify-center">
-                  <div className="text-center">
-                    <div className="animate-spin w-8 h-8 border-2 border-blue-500 border-t-transparent rounded-full mx-auto mb-4"></div>
-                    <p className="text-lg font-medium text-gray-700">
-                      {loadingStage === 'planning' ? 'Planning your project...' :
-                       loadingStage === 'generating' ? 'Generating your React app...' :
-                       'Setting up development environment...'}
-                    </p>
-                  </div>
-                </div>
-              )}
             </div>
           </div>
         </div>
