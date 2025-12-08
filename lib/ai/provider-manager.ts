@@ -4,7 +4,7 @@ import { createAnthropic } from '@ai-sdk/anthropic';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 
-type ProviderName = 'openai' | 'anthropic' | 'groq' | 'google';
+type ProviderName = 'openai' | 'anthropic' | 'groq' | 'google' | 'moonshot';
 
 // Client function type returned by @ai-sdk providers
 export type ProviderClient =
@@ -40,6 +40,8 @@ function getEnvDefaults(provider: ProviderName): { apiKey?: string; baseURL?: st
       return { apiKey: process.env.GROQ_API_KEY, baseURL: process.env.GROQ_BASE_URL };
     case 'google':
       return { apiKey: process.env.GEMINI_API_KEY, baseURL: process.env.GEMINI_BASE_URL };
+    case 'moonshot':
+      return { apiKey: process.env.MOONSHOT_API_KEY, baseURL: process.env.MOONSHOT_BASE_URL || 'https://api.moonshot.cn/v1' };
     default:
       return {};
   }
@@ -68,6 +70,9 @@ function getOrCreateClient(provider: ProviderName, apiKey?: string, baseURL?: st
     case 'google':
       client = createGoogleGenerativeAI({ apiKey: effective.apiKey || getEnvDefaults('google').apiKey, baseURL: effective.baseURL ?? getEnvDefaults('google').baseURL });
       break;
+    case 'moonshot':
+      client = createOpenAI({ name: 'moonshot-compatible', apiKey: effective.apiKey || getEnvDefaults('moonshot').apiKey, baseURL: effective.baseURL ?? getEnvDefaults('moonshot').baseURL, compatibility: 'strict' });
+      break;
     default:
       client = createGroq({ apiKey: effective.apiKey || getEnvDefaults('groq').apiKey, baseURL: effective.baseURL ?? getEnvDefaults('groq').baseURL });
   }
@@ -82,18 +87,19 @@ export function getProviderForModel(modelId: string): ProviderResolution {
   if (configured) {
     const { provider, apiKey, baseURL, model } = configured as { provider: ProviderName; apiKey?: string; baseURL?: string; model: string };
     const client = getOrCreateClient(provider, apiKey, baseURL);
-    return { client, actualModel: model };
+    const normalizedModel = provider === 'moonshot' ? model.replace(/^moonshotai\//, '') : model;
+    return { client, actualModel: normalizedModel };
   }
 
   // 2) Fallback logic based on prefixes and special cases
   const isAnthropic = modelId.startsWith('anthropic/');
   const isOpenAI = modelId.startsWith('openai/');
   const isGoogle = modelId.startsWith('google/');
-  const isKimiGroq = modelId === 'moonshotai/kimi-k2-instruct-0905';
+  const isMoonshot = modelId.startsWith('moonshotai/');
 
-  if (isKimiGroq) {
-    const client = getOrCreateClient('groq');
-    return { client, actualModel: 'moonshotai/kimi-k2-instruct-0905' };
+  if (isMoonshot) {
+    const client = getOrCreateClient('moonshot');
+    return { client, actualModel: modelId.replace('moonshotai/', '') || modelId };
   }
 
   if (isAnthropic) {
@@ -117,6 +123,4 @@ export function getProviderForModel(modelId: string): ProviderResolution {
 }
 
 export default getProviderForModel;
-
-
 

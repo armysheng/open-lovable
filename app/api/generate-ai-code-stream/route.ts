@@ -21,12 +21,20 @@ const aiGatewayBaseURL = 'https://ai-gateway.vercel.sh/v1';
 console.log('[generate-ai-code-stream] AI Gateway config:', {
   isUsingAIGateway,
   hasGroqKey: !!process.env.GROQ_API_KEY,
+  hasMoonshotKey: !!process.env.MOONSHOT_API_KEY,
   hasAIGatewayKey: !!process.env.AI_GATEWAY_API_KEY
 });
 
 const groq = createGroq({
   apiKey: process.env.AI_GATEWAY_API_KEY ?? process.env.GROQ_API_KEY,
   baseURL: isUsingAIGateway ? aiGatewayBaseURL : undefined,
+});
+
+const moonshot = createOpenAI({
+  name: 'moonshot-compatible',
+  apiKey: process.env.AI_GATEWAY_API_KEY ?? process.env.MOONSHOT_API_KEY,
+  baseURL: isUsingAIGateway ? aiGatewayBaseURL : (process.env.MOONSHOT_BASE_URL || 'https://api.moonshot.cn/v1'),
+  compatibility: 'strict',
 });
 
 const anthropic = createAnthropic({
@@ -1211,16 +1219,23 @@ MORPH FAST APPLY MODE (EDIT-ONLY):
         
         // Track packages that need to be installed
         const packagesToInstall: string[] = [];
+        const configuredModelEntry = (appConfig.ai.modelApiConfig as Record<string, { model?: string } | undefined>)[model];
+        const configuredModel = configuredModelEntry?.model;
+        
+        let moonshotModel = configuredModel || model;
+        if (moonshotModel.startsWith('moonshotai/')) {
+          moonshotModel = moonshotModel.replace('moonshotai/', '');
+        }
         
         // Determine which provider to use based on model
         const isAnthropic = model.startsWith('anthropic/');
         const isGoogle = model.startsWith('google/');
         const isOpenAI = model.startsWith('openai/');
-        const isKimiGroq = model === 'moonshotai/kimi-k2-instruct-0905';
+        const isMoonshot = model.startsWith('moonshotai/') || model.startsWith('moonshot-v1');
         const modelProvider = isAnthropic ? anthropic : 
                               (isOpenAI ? openai : 
                               (isGoogle ? googleGenerativeAI : 
-                              (isKimiGroq ? groq : groq)));
+                              (isMoonshot ? moonshot : groq)));
         
         // Fix model name transformation for different providers
         let actualModel: string;
@@ -1228,9 +1243,9 @@ MORPH FAST APPLY MODE (EDIT-ONLY):
           actualModel = model.replace('anthropic/', '');
         } else if (isOpenAI) {
           actualModel = model.replace('openai/', '');
-        } else if (isKimiGroq) {
-          // Kimi on Groq - use full model string
-          actualModel = 'moonshotai/kimi-k2-instruct-0905';
+        } else if (isMoonshot) {
+          // Prefer configured mapping for Moonshot to handle provider-specific IDs
+          actualModel = moonshotModel;
         } else if (isGoogle) {
           // Google uses specific model names - convert our naming to theirs  
           actualModel = model.replace('google/', '');
@@ -1238,13 +1253,13 @@ MORPH FAST APPLY MODE (EDIT-ONLY):
           actualModel = model;
         }
 
-        console.log(`[generate-ai-code-stream] Using provider: ${isAnthropic ? 'Anthropic' : isGoogle ? 'Google' : isOpenAI ? 'OpenAI' : 'Groq'}, model: ${actualModel}`);
+        console.log(`[generate-ai-code-stream] Using provider: ${isAnthropic ? 'Anthropic' : isGoogle ? 'Google' : isOpenAI ? 'OpenAI' : isMoonshot ? 'Moonshot' : 'Groq'}, model: ${actualModel}`);
         console.log(`[generate-ai-code-stream] AI Gateway enabled: ${isUsingAIGateway}`);
         console.log(`[generate-ai-code-stream] Model string: ${model}`);
 
         // Make streaming API call with appropriate provider
         const streamOptions: any = {
-          model: modelProvider(actualModel),
+          model: isMoonshot ? modelProvider.chat(actualModel) : modelProvider(actualModel),
           messages: [
             { 
               role: 'system', 
@@ -1731,16 +1746,16 @@ Provide the complete file content without any truncation. Include all necessary 
                   completionClient = openai;
                 } else if (model.includes('claude')) {
                   completionClient = anthropic;
-                } else if (model === 'moonshotai/kimi-k2-instruct-0905') {
-                  completionClient = groq;
+                } else if (isMoonshot) {
+                  completionClient = moonshot;
                 } else {
                   completionClient = groq;
                 }
                 
                 // Determine the correct model name for the completion
                 let completionModelName: string;
-                if (model === 'moonshotai/kimi-k2-instruct-0905') {
-                  completionModelName = 'moonshotai/kimi-k2-instruct-0905';
+                if (isMoonshot) {
+                  completionModelName = moonshotModel;
                 } else if (model.includes('openai')) {
                   completionModelName = model.replace('openai/', '');
                 } else if (model.includes('anthropic')) {

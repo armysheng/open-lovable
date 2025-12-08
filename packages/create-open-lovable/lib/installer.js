@@ -175,6 +175,13 @@ async function createEnvFile(projectPath, sandbox, answers) {
   } else {
     envContent += `# OPENAI_API_KEY=your_openai_api_key_here\n`;
   }
+
+  if (answers.moonshotApiKey) {
+    envContent += `MOONSHOT_API_KEY=${answers.moonshotApiKey}\n`;
+  } else {
+    envContent += `# MOONSHOT_API_KEY=your_moonshot_api_key_here\n`;
+  }
+  envContent += `# MOONSHOT_BASE_URL=https://api.moonshot.cn/v1\n`;
   
   if (answers.geminiApiKey) {
     envContent += `GEMINI_API_KEY=${answers.geminiApiKey}\n`;
@@ -220,6 +227,9 @@ async function createEnvExample(projectPath, sandbox) {
   envContent += `ANTHROPIC_API_KEY=your_anthropic_api_key_here\n\n`;
   envContent += `# Get yours at https://platform.openai.com\n`;
   envContent += `OPENAI_API_KEY=your_openai_api_key_here\n\n`;
+  envContent += `# Get yours at https://platform.moonshot.cn\n`;
+  envContent += `MOONSHOT_API_KEY=your_moonshot_api_key_here\n`;
+  envContent += `# MOONSHOT_BASE_URL=https://api.moonshot.cn/v1\n\n`;
   envContent += `# Get yours at https://aistudio.google.com/app/apikey\n`;
   envContent += `GEMINI_API_KEY=your_gemini_api_key_here\n\n`;
   envContent += `# Get yours at https://console.groq.com\n`;

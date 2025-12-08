@@ -133,6 +133,7 @@ export default function HeroInput({
 
         <div className="p-10 flex justify-end items-center relative">
           <button
+            type="submit"
             onClick={onSubmit}
             disabled={!value.trim()}
             className={`

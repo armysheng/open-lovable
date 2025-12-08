@@ -371,11 +371,7 @@ export default defineConfig({
     host: '0.0.0.0',
     port: 5173,
     strictPort: true,
-    allowedHosts: [
-      '.vercel.run',  // Allow all Vercel sandbox domains
-      '.e2b.dev',     // Allow all E2B sandbox domains
-      'localhost'
-    ],
+    cors: true,
     hmr: {
       clientPort: 443,
       protocol: 'wss'

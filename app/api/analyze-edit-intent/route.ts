@@ -5,6 +5,7 @@ import { createOpenAI } from '@ai-sdk/openai';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { generateObject } from 'ai';
 import { z } from 'zod';
+import { appConfig } from '@/config/app.config';
 // import type { FileManifest } from '@/types/file-manifest'; // Type is used implicitly through manifest parameter
 
 // Check if we're using Vercel AI Gateway
@@ -29,6 +30,13 @@ const openai = createOpenAI({
 const googleGenerativeAI = createGoogleGenerativeAI({
   apiKey: process.env.AI_GATEWAY_API_KEY ?? process.env.GEMINI_API_KEY,
   baseURL: isUsingAIGateway ? aiGatewayBaseURL : undefined,
+});
+
+const moonshot = createOpenAI({
+  name: 'moonshot-compatible',
+  apiKey: process.env.AI_GATEWAY_API_KEY ?? process.env.MOONSHOT_API_KEY,
+  baseURL: isUsingAIGateway ? aiGatewayBaseURL : (process.env.MOONSHOT_BASE_URL || 'https://api.moonshot.cn/v1'),
+  compatibility: 'strict',
 });
 
 // Schema for the AI's search plan - not file selection!
@@ -104,6 +112,7 @@ export async function POST(request: NextRequest) {
     console.log('[analyze-edit-intent] File summary preview:', fileSummary.split('\n').slice(0, 5).join('\n'));
     
     // Select the appropriate AI model based on the request
+    const configuredModelEntry = (appConfig.ai.modelApiConfig as Record<string, { model?: string } | undefined>)[model];
     let aiModel;
     if (model.startsWith('anthropic/')) {
       aiModel = anthropic(model.replace('anthropic/', ''));
@@ -115,6 +124,12 @@ export async function POST(request: NextRequest) {
       }
     } else if (model.startsWith('google/')) {
       aiModel = googleGenerativeAI(model.replace('google/', ''));
+    } else if (model.startsWith('moonshotai/') || model.startsWith('moonshot-v1')) {
+      let moonshotModel = configuredModelEntry?.model || model;
+      if (moonshotModel.startsWith('moonshotai/')) {
+        moonshotModel = moonshotModel.replace('moonshotai/', '');
+      }
+      aiModel = moonshot.chat(moonshotModel);
     } else {
       // Default to groq if model format is unclear
       aiModel = groq(model);

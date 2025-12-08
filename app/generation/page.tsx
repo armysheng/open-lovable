@@ -5,7 +5,7 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import Image from 'next/image';
 import { appConfig } from '@/config/app.config';
 import HeroInput from '@/components/HeroInput';
-import SidebarInput from '@/components/app/generation/SidebarInput';
+
 import HeaderBrandKit from '@/components/shared/header/BrandKit/BrandKit';
 import { HeaderProvider } from '@/components/shared/header/HeaderContext';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
@@ -37,28 +37,14 @@ interface ChatMessage {
   type: 'user' | 'ai' | 'system' | 'file-update' | 'command' | 'error';
   timestamp: Date;
   metadata?: {
-    scrapedUrl?: string;
-    scrapedContent?: any;
+    userDescription?: string;
     generatedCode?: string;
     appliedFiles?: string[];
     commandType?: 'input' | 'output' | 'error' | 'success';
-    brandingData?: any;
-    sourceUrl?: string;
+    selectedStyle?: string;
   };
 }
 
-interface ScrapeData {
-  success: boolean;
-  content?: string;
-  url?: string;
-  title?: string;
-  source?: string;
-  screenshot?: string;
-  structured?: any;
-  metadata?: any;
-  message?: string;
-  error?: string;
-}
 
 function AISandboxPage() {
   const [sandboxData, setSandboxData] = useState<SandboxData | null>(null);
@@ -83,40 +69,30 @@ function AISandboxPage() {
     return appConfig.ai.availableModels.includes(modelParam || '') ? modelParam! : appConfig.ai.defaultModel;
   });
   const [urlOverlayVisible, setUrlOverlayVisible] = useState(false);
-  const [urlInput, setUrlInput] = useState('');
-  const [urlStatus, setUrlStatus] = useState<string[]>([]);
   const [showHomeScreen, setShowHomeScreen] = useState(true);
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set(['app', 'src', 'src/components']));
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
   const [homeScreenFading, setHomeScreenFading] = useState(false);
-  const [homeUrlInput, setHomeUrlInput] = useState('');
+  const [homeTextInput, setHomeTextInput] = useState('');
   const [homeContextInput, setHomeContextInput] = useState('');
   const [activeTab, setActiveTab] = useState<'generation' | 'preview'>('preview');
-  const [showStyleSelector, setShowStyleSelector] = useState(false);
   const [selectedStyle, setSelectedStyle] = useState<string | null>(null);
   const [showLoadingBackground, setShowLoadingBackground] = useState(false);
-  const [urlScreenshot, setUrlScreenshot] = useState<string | null>(null);
-  const [isScreenshotLoaded, setIsScreenshotLoaded] = useState(false);
-  const [isCapturingScreenshot, setIsCapturingScreenshot] = useState(false);
-  const [screenshotError, setScreenshotError] = useState<string | null>(null);
-  const [isPreparingDesign, setIsPreparingDesign] = useState(false);
-  const [targetUrl, setTargetUrl] = useState<string>('');
   const [sidebarScrolled, setSidebarScrolled] = useState(false);
-  const [screenshotCollapsed, setScreenshotCollapsed] = useState(false);
-  const [loadingStage, setLoadingStage] = useState<'gathering' | 'planning' | 'generating' | null>(null);
+  const [loadingStage, setLoadingStage] = useState<'analyzing' | 'planning' | 'generating' | null>(null);
   const [isStartingNewGeneration, setIsStartingNewGeneration] = useState(false);
   const [sandboxFiles, setSandboxFiles] = useState<Record<string, string>>({});
   const [hasInitialSubmission, setHasInitialSubmission] = useState<boolean>(false);
   const [fileStructure, setFileStructure] = useState<string>('');
   
   const [conversationContext, setConversationContext] = useState<{
-    scrapedWebsites: Array<{ url: string; content: any; timestamp: Date }>;
+    userDescriptions: Array<{ description: string; style?: string; timestamp: Date }>;
     generatedComponents: Array<{ name: string; path: string; content: string }>;
     appliedCode: Array<{ files: string[]; timestamp: Date }>;
     currentProject: string;
     lastGeneratedCode?: string;
   }>({
-    scrapedWebsites: [],
+    userDescriptions: [],
     generatedComponents: [],
     appliedCode: [],
     currentProject: '',
@@ -169,64 +145,28 @@ function AISandboxPage() {
       // Prevent double execution in React StrictMode
       if (sandboxCreated) return;
       
-      // First check URL parameters (from home page navigation)
-      const urlParam = searchParams.get('url');
-      const templateParam = searchParams.get('template');
-      const detailsParam = searchParams.get('details');
-      
-      // Then check session storage as fallback
-      const storedUrl = urlParam || sessionStorage.getItem('targetUrl');
-      const storedStyle = templateParam || sessionStorage.getItem('selectedStyle');
+      // Check session storage for user description
+      const storedDescription = sessionStorage.getItem('userDescription');
+      const storedStyle = sessionStorage.getItem('selectedStyle');
       const storedModel = sessionStorage.getItem('selectedModel');
       const storedInstructions = sessionStorage.getItem('additionalInstructions');
-      
-      if (storedUrl) {
-        // Mark that we have an initial submission since we're loading with a URL
+
+      if (storedDescription) {
+        // Mark that we have an initial submission since we're loading with a description
         setHasInitialSubmission(true);
-        
-        // Clear sessionStorage after reading  
-        sessionStorage.removeItem('targetUrl');
+
+        // Clear sessionStorage after reading
+        sessionStorage.removeItem('userDescription');
         sessionStorage.removeItem('selectedStyle');
         sessionStorage.removeItem('selectedModel');
         sessionStorage.removeItem('additionalInstructions');
-        // Note: Don't clear siteMarkdown here, it will be cleared when used
-        
+
         // Set the values in the component state
-        setHomeUrlInput(storedUrl);
+        setHomeTextInput(storedDescription);
         setSelectedStyle(storedStyle || 'modern');
-        
-        // Add details to context if provided
-        if (detailsParam) {
-          setHomeContextInput(detailsParam);
-        } else if (storedStyle && !urlParam) {
-          // Only apply stored style if no screenshot URL is provided
-          // This prevents unwanted style inheritance when using screenshot search
-          const styleNames: Record<string, string> = {
-            '1': 'Glassmorphism',
-            '2': 'Neumorphism',
-            '3': 'Brutalism',
-            '4': 'Minimalist',
-            '5': 'Dark Mode',
-            '6': 'Gradient Rich',
-            '7': '3D Depth',
-            '8': 'Retro Wave',
-            'modern': 'Modern clean and minimalist',
-            'playful': 'Fun colorful and playful',
-            'professional': 'Corporate professional and sleek',
-            'artistic': 'Creative artistic and unique'
-          };
-          const styleName = styleNames[storedStyle] || storedStyle;
-          let contextString = `${styleName} style design`;
-          
-          // Add additional instructions if provided
-          if (storedInstructions) {
-            contextString += `. ${storedInstructions}`;
-          }
-          
-          setHomeContextInput(contextString);
-        } else if (storedInstructions && !urlParam) {
-          // Apply only instructions if no style but instructions are provided
-          // and no screenshot URL is provided
+
+        // Add additional instructions if provided
+        if (storedInstructions) {
           setHomeContextInput(storedInstructions);
         }
         
@@ -279,8 +219,8 @@ function AISandboxPage() {
           await createSandbox(true);
         }
         
-        // If we have a URL from the home page, mark for automatic start
-        if (storedUrl && isMounted) {
+        // If we have a description from the home page, mark for automatic start
+        if (storedDescription && isMounted) {
           // We'll trigger the generation after the component is fully mounted
           // and the startGeneration function is defined
           sessionStorage.setItem('autoStart', 'true');
@@ -321,29 +261,18 @@ function AISandboxPage() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [showHomeScreen]);
   
-  // Start capturing screenshot if URL is provided on mount (from home screen)
-  useEffect(() => {
-    if (!showHomeScreen && homeUrlInput && !urlScreenshot && !isCapturingScreenshot) {
-      let screenshotUrl = homeUrlInput.trim();
-      if (!screenshotUrl.match(/^https?:\/\//i)) {
-        screenshotUrl = 'https://' + screenshotUrl;
-      }
-      captureUrlScreenshot(screenshotUrl);
-    }
-  }, [showHomeScreen, homeUrlInput]); // eslint-disable-line react-hooks/exhaustive-deps
-
   // Auto-start generation if flagged
   useEffect(() => {
     const autoStart = sessionStorage.getItem('autoStart');
-    if (autoStart === 'true' && !showHomeScreen && homeUrlInput) {
+    if (autoStart === 'true' && !showHomeScreen && homeTextInput) {
       sessionStorage.removeItem('autoStart');
       // Small delay to ensure everything is ready
       setTimeout(() => {
-        console.log('[generation] Auto-starting generation for URL:', homeUrlInput);
+        console.log('[generation] Auto-starting generation for description:', homeTextInput.substring(0, 50));
         startGeneration();
       }, 1000);
     }
-  }, [showHomeScreen, homeUrlInput]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [showHomeScreen, homeTextInput]); // eslint-disable-line react-hooks/exhaustive-deps
 
 
   useEffect(() => {
@@ -363,20 +292,20 @@ function AISandboxPage() {
 
   // Auto-trigger generation when flag is set (from home page navigation)
   useEffect(() => {
-    if (shouldAutoGenerate && homeUrlInput && !showHomeScreen) {
+    if (shouldAutoGenerate && homeTextInput && !showHomeScreen) {
       // Reset the flag
       setShouldAutoGenerate(false);
-      
+
       // Trigger generation after a short delay to ensure everything is set up
       const timer = setTimeout(() => {
-        console.log('[generation] Auto-triggering generation from URL params');
+        console.log('[generation] Auto-triggering generation from description');
         startGeneration();
       }, 1000);
-      
+
       return () => clearTimeout(timer);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shouldAutoGenerate, homeUrlInput, showHomeScreen]);
+  }, [shouldAutoGenerate, homeTextInput, showHomeScreen]);
 
   const updateStatus = (text: string, active: boolean) => {
     setStatus({ text, active });
@@ -384,6 +313,46 @@ function AISandboxPage() {
 
   const log = (message: string, type: 'info' | 'error' | 'command' = 'info') => {
     setResponseArea(prev => [...prev, `[${type}] ${message}`]);
+  };
+
+  // Helper function to build text-based prompt
+  const buildTextBasedPrompt = (description: string, style?: string | null, context?: string): string => {
+    let prompt = `Build a React application based on this description:\n\n${description}\n\n`;
+
+    if (style) {
+      // Map style IDs to style names
+      const styleNames: Record<string, string> = {
+        '1': 'Glassmorphism',
+        '2': 'Neumorphism',
+        '3': 'Brutalism',
+        '4': 'Minimalist',
+        '5': 'Dark Mode',
+        '6': 'Gradient Rich',
+        '7': '3D Depth',
+        '8': 'Retro Wave',
+      };
+      const styleName = styleNames[style] || style;
+      prompt += `\nDESIGN STYLE: ${styleName}\n`;
+      prompt += `Apply the visual characteristics of ${styleName} throughout the application.\n\n`;
+    }
+
+    prompt += `
+CRITICAL REQUIREMENTS:
+- Create a COMPLETE, working React application
+- Use Tailwind CSS for all styling
+- Make it fully responsive (mobile-first design)
+- Ensure clean, modern UI with good UX
+- Create proper component structure
+- Make sure the app renders visible content immediately
+- All components must be self-contained and importable
+- DO NOT import components that don't exist
+- Create ALL files that you reference
+
+${context ? `ADDITIONAL CONTEXT:\n${context}\n\n` : ''}
+
+Focus on creating a production-ready application that matches the user's vision.`;
+
+    return prompt;
   };
 
   const addChatMessage = (content: string, type: ChatMessage['type'], metadata?: ChatMessage['metadata']) => {
@@ -542,7 +511,6 @@ function AISandboxPage() {
     setShowLoadingBackground(true);
     updateStatus('Creating sandbox...', false);
     setResponseArea([]);
-    setScreenshotError(null);
     
     try {
       const response = await fetch('/api/create-ai-sandbox-v2', {
@@ -1529,30 +1497,14 @@ Tip: I automatically detect and install npm packages from your code imports (lik
       );
     } else if (activeTab === 'preview') {
       // Show loading state for initial generation or when starting a new generation with existing sandbox
-      const isInitialGeneration = !sandboxData?.url && (urlScreenshot || isCapturingScreenshot || isPreparingDesign || loadingStage);
+      const isInitialGeneration = !sandboxData?.url && loadingStage;
       const isNewGenerationWithSandbox = isStartingNewGeneration && sandboxData?.url;
-      const shouldShowLoadingOverlay = (isInitialGeneration || isNewGenerationWithSandbox) && 
-        (loading || generationProgress.isGenerating || isPreparingDesign || loadingStage || isCapturingScreenshot || isStartingNewGeneration);
-      
+      const shouldShowLoadingOverlay = (isInitialGeneration || isNewGenerationWithSandbox) &&
+        (loading || generationProgress.isGenerating || loadingStage || isStartingNewGeneration);
+
       if (isInitialGeneration || isNewGenerationWithSandbox) {
         return (
           <div className="relative w-full h-full bg-gray-900">
-            {/* Screenshot as background when available */}
-            {urlScreenshot && (
-              /* eslint-disable-next-line @next/next/no-img-element */
-              <img 
-                src={urlScreenshot} 
-                alt="Website preview" 
-                className="absolute inset-0 w-full h-full object-cover transition-opacity duration-700"
-                style={{ 
-                  opacity: isScreenshotLoaded ? 1 : 0,
-                  willChange: 'opacity'
-                }}
-                onLoad={() => setIsScreenshotLoaded(true)}
-                loading="eager"
-              />
-            )}
-            
             {/* Loading overlay - only show when actively processing initial generation */}
             {shouldShowLoadingOverlay && (
               <div className="absolute inset-0 bg-black/70 flex flex-col items-center justify-center backdrop-blur-sm">
@@ -1560,28 +1512,28 @@ Tip: I automatically detect and install npm packages from your code imports (lik
                 <div className="text-center max-w-md">
                   {/* Animated skeleton lines */}
                   <div className="mb-6 space-y-3">
-                    <div className="h-2 bg-gradient-to-r from-transparent via-white/20 to-transparent rounded animate-pulse" 
+                    <div className="h-2 bg-gradient-to-r from-transparent via-white/20 to-transparent rounded animate-pulse"
                          style={{ animationDuration: '1.5s', animationDelay: '0s' }} />
-                    <div className="h-2 bg-gradient-to-r from-transparent via-white/20 to-transparent rounded animate-pulse w-4/5 mx-auto" 
+                    <div className="h-2 bg-gradient-to-r from-transparent via-white/20 to-transparent rounded animate-pulse w-4/5 mx-auto"
                          style={{ animationDuration: '1.5s', animationDelay: '0.2s' }} />
-                    <div className="h-2 bg-gradient-to-r from-transparent via-white/20 to-transparent rounded animate-pulse w-3/5 mx-auto" 
+                    <div className="h-2 bg-gradient-to-r from-transparent via-white/20 to-transparent rounded animate-pulse w-3/5 mx-auto"
                          style={{ animationDuration: '1.5s', animationDelay: '0.4s' }} />
                   </div>
-                  
+
                   {/* Status text */}
                   <p className="text-white text-lg font-medium">
-                    {isCapturingScreenshot ? 'Analyzing website...' :
-                     isPreparingDesign ? 'Preparing design...' :
-                     generationProgress.isGenerating ? 'Generating code...' :
-                     'Loading...'}
+                    {loadingStage === 'analyzing' ? '正在理解需求...' :
+                     loadingStage === 'planning' ? '正在规划架构...' :
+                     generationProgress.isGenerating ? '正在生成代码...' :
+                     '加载中...'}
                   </p>
-                  
+
                   {/* Subtle progress hint */}
                   <p className="text-white/60 text-sm mt-2">
-                    {isCapturingScreenshot ? 'Taking a screenshot of the site' :
-                     isPreparingDesign ? 'Understanding the layout and structure' :
-                     generationProgress.isGenerating ? 'Writing React components' :
-                     'Please wait...'}
+                    {loadingStage === 'analyzing' ? '分析应用需求和功能' :
+                     loadingStage === 'planning' ? '设计组件结构' :
+                     generationProgress.isGenerating ? '编写 React 组件' :
+                     '请稍候...'}
                   </p>
                 </div>
               </div>
@@ -1692,22 +1644,17 @@ Tip: I automatically detect and install npm packages from your code imports (lik
         );
       }
       
-      // Default state when no sandbox and no screenshot
+      // Default state when no sandbox
       return (
         <div className="flex items-center justify-center h-full bg-gray-50 text-gray-600 text-lg">
-          {screenshotError ? (
-            <div className="text-center">
-              <p className="mb-2">Failed to capture screenshot</p>
-              <p className="text-sm text-gray-500">{screenshotError}</p>
-            </div>
-          ) : sandboxData ? (
+          {sandboxData ? (
             <div className="text-gray-500">
               <div className="w-16 h-16 border-2 border-gray-300 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
-              <p className="text-sm">Loading preview...</p>
+              <p className="text-sm">加载预览中...</p>
             </div>
           ) : (
             <div className="text-gray-500 text-center">
-              <p className="text-sm">Start chatting to create your first app</p>
+              <p className="text-sm">描述你想要的应用开始创建</p>
             </div>
           )}
         </div>
@@ -2592,200 +2539,66 @@ Tip: I automatically detect and install npm packages from your code imports (lik
 //     }
 //   };
 
-  const captureUrlScreenshot = async (url: string) => {
-    setIsCapturingScreenshot(true);
-    setScreenshotError(null);
-    try {
-      const response = await fetch('/api/scrape-screenshot', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url })
-      });
-      
-      const data = await response.json();
-      if (data.success && data.screenshot) {
-        setIsScreenshotLoaded(false); // Reset loaded state for new screenshot
-        setUrlScreenshot(data.screenshot);
-        // Set preparing design state
-        setIsPreparingDesign(true);
-        // Store the clean URL for display
-        const cleanUrl = url.replace(/^https?:\/\//i, '');
-        setTargetUrl(cleanUrl);
-        // Switch to preview tab to show the screenshot
-        if (activeTab !== 'preview') {
-          setActiveTab('preview');
-        }
-      } else {
-        setScreenshotError(data.error || 'Failed to capture screenshot');
-      }
-    } catch (error) {
-      console.error('Failed to capture screenshot:', error);
-      setScreenshotError('Network error while capturing screenshot');
-    } finally {
-      setIsCapturingScreenshot(false);
-    }
-  };
-
   const handleHomeScreenSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     await startGeneration();
   };
 
   const startGeneration = async () => {
-    if (!homeUrlInput.trim()) return;
-    
+    const description = homeTextInput.trim();
+
+    if (!description) {
+      addChatMessage('请描述你想要构建的应用', 'error');
+      return;
+    }
+
     setHomeScreenFading(true);
-    
+
     // Set immediate loading state for better UX
     setIsStartingNewGeneration(true);
-    setLoadingStage('gathering');
+    setLoadingStage('analyzing');
     
     // Immediately switch to preview tab to show loading
     setActiveTab('preview');
-    
+
     // Set loading background to ensure proper visual feedback
     setShowLoadingBackground(true);
-    
+
     // Clear messages and immediately show the initial message
     setChatMessages([]);
-    let displayUrl = homeUrlInput.trim();
-    if (!displayUrl.match(/^https?:\/\//i)) {
-      displayUrl = 'https://' + displayUrl;
-    }
-    // Remove protocol for cleaner display
-    const cleanUrl = displayUrl.replace(/^https?:\/\//i, '');
 
-    // Check if we're in brand extension mode
-    const brandExtensionMode = sessionStorage.getItem('brandExtensionMode') === 'true';
+    addChatMessage(`正在理解你的需求：${description.substring(0, 100)}...`, 'system');
 
-    addChatMessage(
-      brandExtensionMode
-        ? `Analyzing brand from ${cleanUrl}...`
-        : `Starting to clone ${cleanUrl}...`,
-      'system'
-    );
-    
-    // Start creating sandbox and capturing screenshot immediately in parallel
+    // Start creating sandbox if needed
     const sandboxPromise = !sandboxData ? createSandbox(true) : Promise.resolve(null);
-    
-    // Set loading stage immediately before hiding home screen
-    setLoadingStage('gathering');
-    // Also ensure we're on preview tab to show the loading overlay
-    setActiveTab('preview');
-    
-    // Always capture screenshot for new URLs, even if sandbox exists
-    // This ensures the loading screen shows properly
-    captureUrlScreenshot(displayUrl);
-    
+
     setTimeout(async () => {
       setShowHomeScreen(false);
       setHomeScreenFading(false);
-      
+
       // Clear the starting flag after transition
       setTimeout(() => {
         setIsStartingNewGeneration(false);
       }, 1000);
-      
+
       // Wait for sandbox to be ready (if it's still creating)
-      const createdSandbox = await sandboxPromise;
-      
-      // Now start the clone process which will stream the generation
-      setUrlInput(homeUrlInput);
+      await sandboxPromise;
+
       setUrlOverlayVisible(false); // Make sure overlay is closed
-      setUrlStatus(['Scraping website content...']);
-      
+
       try {
-        // Scrape the website
-        let url = homeUrlInput.trim();
-        if (!url.match(/^https?:\/\//i)) {
-          url = 'https://' + url;
-        }
+        // Update conversation context with user description
+        setConversationContext(prev => ({
+          ...prev,
+          userDescriptions: [...prev.userDescriptions, {
+            description: description,
+            style: selectedStyle || undefined,
+            timestamp: new Date()
+          }],
+          currentProject: `App: ${description.substring(0, 50)}...`
+        }));
 
-        // Check if we're in brand extension mode
-        const brandExtensionMode = sessionStorage.getItem('brandExtensionMode') === 'true';
-        const brandExtensionPrompt = sessionStorage.getItem('brandExtensionPrompt') || '';
-
-        // Screenshot is already being captured in parallel above
-
-        let scrapeData: ScrapeData | undefined;
-        let brandGuidelines: any;
-
-        if (brandExtensionMode) {
-          // === BRAND EXTENSION MODE ===
-          addChatMessage('Extracting brand styles from the website...', 'system');
-
-          // Call the brand extraction endpoint
-          const extractResponse = await fetch('/api/extract-brand-styles', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              url,
-              prompt: brandExtensionPrompt
-            })
-          });
-
-          if (!extractResponse.ok) {
-            throw new Error('Failed to extract brand styles');
-          }
-
-          brandGuidelines = await extractResponse.json();
-
-          if (!brandGuidelines.success) {
-            throw new Error(brandGuidelines.error || 'Failed to extract brand styles');
-          }
-
-          // Display branding summary with visual UI
-          addChatMessage(`Acquired branding format from ${cleanUrl}`, 'system', {
-            brandingData: brandGuidelines.guidelines,
-            sourceUrl: cleanUrl
-          });
-          addChatMessage(`Building your custom component using these brand guidelines...`, 'system');
-
-          // Clear the flags after use
-          sessionStorage.removeItem('brandExtensionMode');
-          sessionStorage.removeItem('brandExtensionPrompt');
-
-        } else {
-          // === NORMAL CLONE MODE ===
-          // Check if we have pre-scraped markdown content from search results
-          const storedMarkdown = sessionStorage.getItem('siteMarkdown');
-        if (storedMarkdown) {
-          // Use the pre-scraped content
-          scrapeData = {
-            success: true,
-            content: storedMarkdown,
-            title: new URL(url).hostname,
-            source: 'search-result'
-          };
-          sessionStorage.removeItem('siteMarkdown'); // Clear after use
-          addChatMessage('Using cached content from search results...', 'system');
-        } else {
-          // Perform fresh scraping
-          const scrapeResponse = await fetch('/api/scrape-url-enhanced', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ url })
-          });
-          
-          if (!scrapeResponse.ok) {
-            throw new Error('Failed to scrape website');
-          }
-          
-          scrapeData = await scrapeResponse.json() as ScrapeData;
-          
-          if (!scrapeData.success) {
-            throw new Error(scrapeData.error || 'Failed to scrape website');
-          }
-        }
-        }
-
-        setUrlStatus(brandExtensionMode ? ['Brand styles extracted!', 'Building your component...'] : ['Website scraped successfully!', 'Generating React app...']);
-
-        // Clear preparing design state and switch to generation tab
-        setIsPreparingDesign(false);
-        setIsScreenshotLoaded(false); // Reset loaded state
-        setUrlScreenshot(null); // Clear screenshot when starting generation
-        setTargetUrl(''); // Clear target URL
+        addChatMessage('正在规划应用架构...', 'system');
 
         // Update loading stage to planning
         setLoadingStage('planning');
@@ -2796,207 +2609,8 @@ Tip: I automatically detect and install npm packages from your code imports (lik
           setActiveTab('generation');
         }, 1500);
 
-        // Build the appropriate prompt based on mode
-        let prompt;
-
-        if (brandExtensionMode && brandGuidelines) {
-          // === BRAND EXTENSION PROMPT ===
-          // Store brand guidelines in conversation context
-          setConversationContext(prev => ({
-            ...prev,
-            scrapedWebsites: [...prev.scrapedWebsites, {
-              url: url,
-              content: { brandGuidelines },
-              timestamp: new Date()
-            }],
-            currentProject: `Custom build using ${url} brand`
-          }));
-
-          // Extract comprehensive brand data
-          const branding = brandGuidelines.guidelines;
-
-          // Build detailed brand instruction string
-          const brandInstructions = `
-BRAND GUIDELINES FROM ${url}:
-
-COLOR SYSTEM:
-- Color Scheme: ${branding.colorScheme || 'light'} mode
-- Primary Color: ${branding.colors?.primary || 'not specified'}
-- Accent Color: ${branding.colors?.accent || 'not specified'}
-- Background: ${branding.colors?.background || 'not specified'}
-- Text Primary: ${branding.colors?.textPrimary || 'not specified'}
-- Link Color: ${branding.colors?.link || 'not specified'}
-
-TYPOGRAPHY:
-- Primary Font: ${branding.typography?.fontFamilies?.primary || 'system default'}
-- Heading Font: ${branding.typography?.fontFamilies?.heading || 'system default'}
-- Font Stack (Body): ${branding.typography?.fontStacks?.body?.join(', ') || 'system-ui, sans-serif'}
-- Font Stack (Heading): ${branding.typography?.fontStacks?.heading?.join(', ') || 'system-ui, sans-serif'}
-- H1 Size: ${branding.typography?.fontSizes?.h1 || '36px'}
-- H2 Size: ${branding.typography?.fontSizes?.h2 || '30px'}
-- Body Size: ${branding.typography?.fontSizes?.body || '16px'}
-
-SPACING & LAYOUT:
-- Base Spacing Unit: ${branding.spacing?.baseUnit || '4'}px
-- Border Radius: ${branding.spacing?.borderRadius || '6px'}
-
-BUTTON STYLES:
-Primary Button:
-  - Background: ${branding.components?.buttonPrimary?.background || branding.colors?.primary}
-  - Text Color: ${branding.components?.buttonPrimary?.textColor || '#FFFFFF'}
-  - Border Radius: ${branding.components?.buttonPrimary?.borderRadius || branding.spacing?.borderRadius || '8px'}
-  - Shadow: ${branding.components?.buttonPrimary?.shadow || 'none'}
-
-Secondary Button:
-  - Background: ${branding.components?.buttonSecondary?.background || '#F9F9F9'}
-  - Text Color: ${branding.components?.buttonSecondary?.textColor || branding.colors?.textPrimary}
-  - Border Radius: ${branding.components?.buttonSecondary?.borderRadius || branding.spacing?.borderRadius || '8px'}
-  - Shadow: ${branding.components?.buttonSecondary?.shadow || 'none'}
-
-INPUT FIELDS:
-- Border Color: ${branding.components?.input?.borderColor || '#CCCCCC'}
-- Border Radius: ${branding.components?.input?.borderRadius || branding.spacing?.borderRadius || '6px'}
-
-BRAND PERSONALITY:
-- Tone: ${branding.personality?.tone || 'professional'}
-- Energy: ${branding.personality?.energy || 'medium'}
-- Target Audience: ${branding.personality?.targetAudience || 'general'}
-
-DESIGN SYSTEM:
-- Framework: ${branding.designSystem?.framework || 'tailwind'}
-- Component Library: ${branding.designSystem?.componentLibrary || 'custom'}
-
-ASSETS:
-${branding.images?.logo ? `- Logo Available: Yes (use carefully if needed)` : '- Logo: Not available'}
-${branding.images?.favicon ? `- Favicon: ${branding.images.favicon}` : ''}`;
-
-          prompt = `I want you to build a NEW React component/application based on these brand guidelines and the user's requirements.
-
-<branding-format source="${url}">
-${brandInstructions}
-
-RAW BRAND DATA (for reference):
-${JSON.stringify(branding, null, 2)}
-</branding-format>
-
-USER'S REQUEST:
-${brandExtensionPrompt || 'Build a modern web component using these brand guidelines'}
-
-IMPORTANT: The content above in the <branding-format> tags contains the extracted brand guidelines from ${url}.
-Use these guidelines (colors, fonts, spacing, design patterns) to build what the user requested.
-
-CRITICAL REQUIREMENTS:
-- DO NOT recreate the original website at ${url}
-- DO create a COMPLETELY NEW component that fulfills the user's request
-- The user wants: "${brandExtensionPrompt}"
-- Build ONLY what the user requested - nothing more
-- App.jsx should render ONLY the requested component - no extra Header/Footer/Hero unless specifically requested
-- Make it a minimal, focused implementation of the user's request
-
-STYLING REQUIREMENTS:
-- Apply the EXACT colors from the brand palette (primary, accent, background, text colors)
-- Use the EXACT typography (font families, font sizes for h1, h2, body)
-- Apply the spacing system (base unit: ${branding.spacing?.baseUnit || '4'}px)
-- Use the specified border radius (${branding.spacing?.borderRadius || '6px'}) consistently
-- Implement button styles EXACTLY as specified (colors, shadows, border radius)
-- Style input fields with the exact border color and border radius
-- Match the brand's ${branding.colorScheme || 'light'} color scheme
-- Apply the brand personality: ${branding.personality?.tone || 'professional'} tone with ${branding.personality?.energy || 'medium'} energy
-- Use Tailwind CSS with inline color values matching the brand palette EXACTLY
-- If fonts need to be imported, add @import or @font-face rules to index.css
-- Create custom CSS classes in index.css for complex shadows/effects that can't be done with Tailwind
-
-FONT SETUP:
-${branding.typography?.fontFamilies?.primary ? `
-- Add font family "${branding.typography.fontFamilies.primary}" to your CSS
-- Use font stack: ${branding.typography?.fontStacks?.body?.join(', ') || 'system-ui, sans-serif'}
-- Set body font size to ${branding.typography?.fontSizes?.body || '16px'}` : '- Use system fonts'}
-
-COMPONENT STRUCTURE:
-- src/index.css - Include brand fonts, custom shadows/effects, and base styling
-- src/App.jsx - Should ONLY render the requested component (e.g., just <PricingPage /> if user wants pricing)
-- src/components/[RequestedComponent].jsx - The actual component fulfilling the user's request
-
-TECHNICAL REQUIREMENTS:
-- Create a WORKING, self-contained application
-- DO NOT import components that don't exist
-- Make sure the app renders immediately with visible content
-- All colors must match the brand palette EXACTLY
-- All spacing must use the ${branding.spacing?.baseUnit || '4'}px base unit
-- Buttons must have the exact styling specified in the guidelines
-
-Focus on building something NEW, minimal, and functional that perfectly matches the ${brandGuidelines.styleName || 'brand'} aesthetic and design system.`;
-
-        } else {
-          // === NORMAL CLONE MODE PROMPT ===
-          // Store scraped data in conversation context
-          if (!scrapeData) {
-            throw new Error('Scrape data is missing');
-          }
-          setConversationContext(prev => ({
-            ...prev,
-            scrapedWebsites: [...prev.scrapedWebsites, {
-              url: url,
-              content: scrapeData,
-              timestamp: new Date()
-            }],
-            currentProject: `${url} Clone`
-          }));
-
-          // Filter out style-related context when using screenshot/URL-based generation
-          // Only keep user's explicit instructions, not inherited styles
-          let filteredContext = homeContextInput;
-          if (homeUrlInput && homeContextInput) {
-            // Check if the context contains default style names that shouldn't be inherited
-            const stylePatterns = [
-              'Glassmorphism style design',
-              'Neumorphism style design',
-              'Brutalism style design',
-              'Minimalist style design',
-              'Dark Mode style design',
-              'Gradient Rich style design',
-              '3D Depth style design',
-              'Retro Wave style design',
-              'Modern clean and minimalist style design',
-              'Fun colorful and playful style design',
-              'Corporate professional and sleek style design',
-              'Creative artistic and unique style design'
-            ];
-
-            // If the context exactly matches or starts with a style pattern, filter it out
-            const startsWithStyle = stylePatterns.some(pattern =>
-              homeContextInput.trim().startsWith(pattern)
-            );
-
-            if (startsWithStyle) {
-              // Extract only the additional instructions part after the style
-              const additionalMatch = homeContextInput.match(/\. (.+)$/);
-              filteredContext = additionalMatch ? additionalMatch[1] : '';
-            }
-          }
-
-          prompt = `I want to recreate the ${url} website as a complete React application based on the scraped content below.
-
-${JSON.stringify(scrapeData, null, 2)}
-
-${filteredContext ? `ADDITIONAL CONTEXT/REQUIREMENTS FROM USER:
-${filteredContext}
-
-Please incorporate these requirements into the design and implementation.` : ''}
-
-IMPORTANT INSTRUCTIONS:
-- Create a COMPLETE, working React application
-- Implement ALL sections and features from the original site
-- Use Tailwind CSS for all styling (no custom CSS files)
-- Make it responsive and modern
-- Ensure all text content matches the original
-- Create proper component structure
-- Make sure the app actually renders visible content
-- Create ALL components that you reference in imports
-${filteredContext ? '- Apply the user\'s context/theme requirements throughout the application' : ''}
-
-Focus on the key sections and content, making it clean and modern.`;
-        }
+        // Build text-based prompt
+        const prompt = buildTextBasedPrompt(description, selectedStyle, homeContextInput);
 
         setGenerationProgress(prev => ({
           isGenerating: true,
@@ -3210,13 +2824,9 @@ Focus on the key sections and content, making it clean and modern.`;
           await applyGeneratedCode(generatedCode, false);
 
           addChatMessage(
-            brandExtensionMode
-              ? `Successfully built your custom component using ${cleanUrl}'s brand guidelines! You can now ask me to modify it or add more features.`
-              : `Successfully recreated ${url} as a modern React app${homeContextInput ? ` with your requested context: "${homeContextInput}"` : ''}! The scraped content is now in my context, so you can ask me to modify specific sections or add features based on the original site.`,
+            `Successfully created your application! You can now ask me to modify it or add features.`,
             'ai',
             {
-              scrapedUrl: url,
-              scrapedContent: brandExtensionMode ? { brandGuidelines } : scrapeData,
               generatedCode: generatedCode
             }
           );
@@ -3232,11 +2842,9 @@ Focus on the key sections and content, making it clean and modern.`;
         } else {
           throw new Error('Failed to generate recreation');
         }
-        
-        setUrlInput('');
-        setUrlStatus([]);
+
         setHomeContextInput('');
-        
+
         // Clear generation progress and all screenshot/design states
         setGenerationProgress(prev => ({
           ...prev,
@@ -3244,25 +2852,17 @@ Focus on the key sections and content, making it clean and modern.`;
           isStreaming: false,
           status: 'Generation complete!'
         }));
-        
-        // Clear screenshot and preparing design states to prevent them from showing on next run
-        setIsScreenshotLoaded(false); // Reset loaded state
-        setUrlScreenshot(null);
-        setIsPreparingDesign(false);
-        setTargetUrl('');
-        setScreenshotError(null);
+
         setLoadingStage(null); // Clear loading stage
         setIsStartingNewGeneration(false); // Clear new generation flag
         setShowLoadingBackground(false); // Clear loading background
-        
+
         setTimeout(() => {
           // Switch back to preview tab but keep files
           setActiveTab('preview');
         }, 1000); // Show completion briefly then switch
       } catch (error: any) {
-        addChatMessage(`Failed to clone website: ${error.message}`, 'system');
-        setUrlStatus([]);
-        setIsPreparingDesign(false);
+        addChatMessage(`Failed to generate application: ${error.message}`, 'system');
         setIsStartingNewGeneration(false); // Clear new generation flag on error
         setLoadingStage(null);
         // Also clear generation progress on error
@@ -3341,112 +2941,27 @@ Focus on the key sections and content, making it clean and modern.`;
       <div className="flex-1 flex overflow-hidden">
         {/* Center Panel - AI Chat (1/3 of remaining width) */}
         <div className="flex-1 max-w-[400px] flex flex-col border-r border-border bg-background">
-          {/* Sidebar Input Component */}
-          {!hasInitialSubmission ? (
+          {/* Sidebar Input - Hidden for now as we use home screen for initial input */}
+          {/* {!hasInitialSubmission ? (
             <div className="p-4 border-b border-border">
-              <SidebarInput
-                onSubmit={(url, style, model, instructions) => {
-                  // Mark that we've had an initial submission
-                  setHasInitialSubmission(true);
-                  
-                  // Store the configuration in sessionStorage (same as home page)
-                  sessionStorage.setItem('targetUrl', url);
-                  sessionStorage.setItem('selectedStyle', style);
-                  sessionStorage.setItem('selectedModel', model);
-                  if (instructions) {
-                    sessionStorage.setItem('additionalInstructions', instructions);
-                  }
-                  sessionStorage.setItem('autoStart', 'true');
-                  
-                  // Start generation using the existing logic
-                  setHomeUrlInput(url);
-                  setHomeContextInput(instructions || '');
-                  startGeneration();
-                }}
-                disabled={loading || generationProgress.isGenerating}
-              />
+              <p className="text-sm text-gray-500">请从首页输入应用描述</p>
             </div>
-          ) : null}
+          ) : null} */}
 
-          {conversationContext.scrapedWebsites.length > 0 && (
+          {conversationContext.userDescriptions.length > 0 && (
             <div className="p-4 bg-card border-b border-gray-200">
-              <div className="flex flex-col gap-4">
-                {conversationContext.scrapedWebsites.map((site, idx) => {
-                  // Extract favicon and site info from the scraped data
-                  const metadata = site.content?.metadata || {};
-                  const sourceURL = metadata.sourceURL || site.url;
-                  const favicon = metadata.favicon || `https://www.google.com/s2/favicons?domain=${new URL(sourceURL).hostname}&sz=128`;
-                  const siteName = metadata.ogSiteName || metadata.title || new URL(sourceURL).hostname;
-                  const screenshot = site.content?.screenshot || sessionStorage.getItem('websiteScreenshot');
-                  
-                  return (
-                    <div key={idx} className="flex flex-col gap-3">
-                      {/* Site info with favicon */}
-                      <div className="flex items-center gap-4 text-sm">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img 
-                          src={favicon} 
-                          alt={siteName}
-                          className="w-16 h-16 rounded"
-                          onError={(e) => {
-                            e.currentTarget.src = `https://www.google.com/s2/favicons?domain=${new URL(sourceURL).hostname}&sz=128`;
-                          }}
-                        />
-                        <a 
-                          href={sourceURL} 
-                          target="_blank" 
-                          rel="noopener noreferrer"
-                          className="text-black hover:text-gray-700 truncate max-w-[250px] font-medium"
-                          title={sourceURL}
-                        >
-                          {siteName}
-                        </a>
-                      </div>
-                      
-                      {/* Pinned screenshot */}
-                      {screenshot && (
-                        <div className="w-full">
-                          <div className="flex items-center justify-between mb-2">
-                            <span className="text-xs font-medium text-gray-600">Screenshot Preview</span>
-                            <button
-                              onClick={() => setScreenshotCollapsed(!screenshotCollapsed)}
-                              className="text-gray-500 hover:text-gray-700 transition-colors p-1"
-                              aria-label={screenshotCollapsed ? 'Expand screenshot' : 'Collapse screenshot'}
-                            >
-                              <svg
-                                width="16"
-                                height="16"
-                                viewBox="0 0 16 16"
-                                fill="none"
-                                xmlns="http://www.w3.org/2000/svg"
-                                className={`transition-transform duration-300 ${screenshotCollapsed ? 'rotate-180' : ''}`}
-                              >
-                                <path d="M4 6L8 10L12 6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
-                              </svg>
-                            </button>
-                          </div>
-                          <div
-                            className="w-full rounded-lg overflow-hidden border border-gray-200 transition-all duration-300"
-                            style={{
-                              opacity: screenshotCollapsed ? 0 : 1,
-                              transform: screenshotCollapsed ? 'translateY(-20px)' : 'translateY(0)',
-                              pointerEvents: screenshotCollapsed ? 'none' : 'auto',
-                              maxHeight: screenshotCollapsed ? '0' : '200px'
-                            }}
-                          >
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
-                              src={screenshot}
-                              alt={`${siteName} preview`}
-                              className="w-full h-auto object-cover"
-                              style={{ maxHeight: '200px' }}
-                            />
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
+              <div className="flex flex-col gap-2">
+                <span className="text-xs font-medium text-gray-600">用户需求历史</span>
+                {conversationContext.userDescriptions.map((desc, idx) => (
+                  <div key={idx} className="bg-gray-50 p-3 rounded-lg">
+                    <p className="text-sm text-gray-800">{desc.description}</p>
+                    {desc.style && (
+                      <span className="text-xs text-gray-500 mt-1 block">
+                        风格: {desc.style}
+                      </span>
+                    )}
+                  </div>
+                ))}
               </div>
             </div>
           )}
@@ -3505,454 +3020,97 @@ Focus on the key sections and content, making it clean and modern.`;
                     ) : (
                       <span className="text-sm">{msg.content}</span>
                     )}
-                      </div>
-                  
-                      {/* Show branding data if this is a brand extraction message */}
-                      {msg.metadata?.brandingData && (
-                        <div className="mt-3 bg-gradient-to-br from-gray-50 to-white border-2 border-gray-200 rounded-xl overflow-hidden max-w-[500px] shadow-sm">
-                          <div className="bg-[#36322F] px-16 py-12">
-                            <div className="flex items-center gap-8">
-                              <Image
-                                src={`https://www.google.com/s2/favicons?domain=${msg.metadata.sourceUrl}&sz=32`}
-                                alt=""
-                                width={64}
-                                height={64}
-                                className="w-16 h-16"
-                              />
-                              <div className="text-sm font-semibold text-white">
-                                Brand Guidelines
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="p-16">
-                            {/* Color Scheme Mode */}
-                            {msg.metadata.brandingData.colorScheme && (
-                              <div className="mb-16">
-                                <div className="text-sm">
-                                  <span className="text-gray-600 font-medium">Mode:</span>{' '}
-                                  <span className="font-semibold text-gray-900 capitalize">{msg.metadata.brandingData.colorScheme}</span>
-                                </div>
-                              </div>
-                            )}
-
-                            {/* Colors */}
-                            {msg.metadata.brandingData.colors && (
-                              <div className="mb-16">
-                                <div className="text-sm font-semibold text-gray-900 mb-8">Colors</div>
-                                <div className="flex flex-wrap gap-12">
-                                  {msg.metadata.brandingData.colors.primary && (
-                                    <div className="flex items-center gap-8">
-                                      <div className="w-32 h-32 rounded border border-gray-300" style={{ backgroundColor: msg.metadata.brandingData.colors.primary }} />
-                                      <div className="text-sm">
-                                        <div className="font-semibold text-gray-900">Primary</div>
-                                        <div className="text-gray-600 font-mono text-xs">{msg.metadata.brandingData.colors.primary}</div>
+                                            </div>
+                                          </div>
+                                        </div>
                                       </div>
-                                    </div>
-                                  )}
-                                  {msg.metadata.brandingData.colors.accent && (
-                                    <div className="flex items-center gap-8">
-                                      <div className="w-32 h-32 rounded border border-gray-300" style={{ backgroundColor: msg.metadata.brandingData.colors.accent }} />
-                                      <div className="text-sm">
-                                        <div className="font-semibold text-gray-900">Accent</div>
-                                        <div className="text-gray-600 font-mono text-xs">{msg.metadata.brandingData.colors.accent}</div>
-                                      </div>
-                                    </div>
-                                  )}
-                                  {msg.metadata.brandingData.colors.background && (
-                                    <div className="flex items-center gap-8">
-                                      <div className="w-32 h-32 rounded border border-gray-300" style={{ backgroundColor: msg.metadata.brandingData.colors.background }} />
-                                      <div className="text-sm">
-                                        <div className="font-semibold text-gray-900">Background</div>
-                                        <div className="text-gray-600 font-mono text-xs">{msg.metadata.brandingData.colors.background}</div>
-                                      </div>
-                                    </div>
-                                  )}
-                                  {msg.metadata.brandingData.colors.textPrimary && (
-                                    <div className="flex items-center gap-8">
-                                      <div className="w-32 h-32 rounded border border-gray-300" style={{ backgroundColor: msg.metadata.brandingData.colors.textPrimary }} />
-                                      <div className="text-sm">
-                                        <div className="font-semibold text-gray-900">Text</div>
-                                        <div className="text-gray-600 font-mono text-xs">{msg.metadata.brandingData.colors.textPrimary}</div>
-                                      </div>
-                                    </div>
-                                  )}
+                                    );
+                                  })}
                                 </div>
-                              </div>
-                            )}
 
-                            {/* Typography */}
-                            {msg.metadata.brandingData.typography && (
-                              <div className="mb-16">
-                                <div className="text-sm font-semibold text-gray-900 mb-8">Typography</div>
-                                <div className="grid grid-cols-2 gap-12 text-sm">
-                                  {msg.metadata.brandingData.typography.fontFamilies?.primary && (
-                                    <div>
-                                      <span className="text-gray-600 font-medium">Primary:</span>{' '}
-                                      <span className="font-semibold text-gray-900">{msg.metadata.brandingData.typography.fontFamilies.primary}</span>
-                                    </div>
-                                  )}
-                                  {msg.metadata.brandingData.typography.fontFamilies?.heading && (
-                                    <div>
-                                      <span className="text-gray-600 font-medium">Heading:</span>{' '}
-                                      <span className="font-semibold text-gray-900">{msg.metadata.brandingData.typography.fontFamilies.heading}</span>
-                                    </div>
-                                  )}
-                                  {msg.metadata.brandingData.typography.fontSizes?.h1 && (
-                                    <div>
-                                      <span className="text-gray-600 font-medium">H1 Size:</span>{' '}
-                                      <span className="font-semibold text-gray-900">{msg.metadata.brandingData.typography.fontSizes.h1}</span>
-                                    </div>
-                                  )}
-                                  {msg.metadata.brandingData.typography.fontSizes?.h2 && (
-                                    <div>
-                                      <span className="text-gray-600 font-medium">H2 Size:</span>{' '}
-                                      <span className="font-semibold text-gray-900">{msg.metadata.brandingData.typography.fontSizes.h2}</span>
-                                    </div>
-                                  )}
-                                  {msg.metadata.brandingData.typography.fontSizes?.body && (
-                                    <div>
-                                      <span className="text-gray-600 font-medium">Body Size:</span>{' '}
-                                      <span className="font-semibold text-gray-900">{msg.metadata.brandingData.typography.fontSizes.body}</span>
-                                    </div>
-                                  )}
-                                </div>
-                              </div>
-                            )}
-
-                            {/* Spacing */}
-                            {msg.metadata.brandingData.spacing && (
-                              <div className="mb-16">
-                                <div className="text-sm font-semibold text-gray-900 mb-8">Spacing</div>
-                                <div className="flex flex-wrap gap-16 text-sm">
-                                  {msg.metadata.brandingData.spacing.baseUnit && (
-                                    <div>
-                                      <span className="text-gray-600 font-medium">Base Unit:</span>{' '}
-                                      <span className="font-semibold text-gray-900">{msg.metadata.brandingData.spacing.baseUnit}px</span>
-                                    </div>
-                                  )}
-                                  {msg.metadata.brandingData.spacing.borderRadius && (
-                                    <div>
-                                      <span className="text-gray-600 font-medium">Border Radius:</span>{' '}
-                                      <span className="font-semibold text-gray-900">{msg.metadata.brandingData.spacing.borderRadius}</span>
-                                    </div>
-                                  )}
-                                </div>
-                              </div>
-                            )}
-
-                            {/* Button Styles */}
-                            {msg.metadata.brandingData.components?.buttonPrimary && (
-                              <div className="mb-16">
-                                <div className="text-sm font-semibold text-gray-900 mb-8">Button Styles</div>
-                                <div className="flex flex-wrap gap-12">
-                                  <div>
-                                    <div className="text-xs text-gray-600 mb-6 font-medium">Primary Button</div>
-                                    <button
-                                      className="px-16 py-8 text-sm font-medium"
-                                      style={{
-                                        backgroundColor: msg.metadata.brandingData.components.buttonPrimary.background,
-                                        color: msg.metadata.brandingData.components.buttonPrimary.textColor,
-                                        borderRadius: msg.metadata.brandingData.components.buttonPrimary.borderRadius,
-                                        boxShadow: msg.metadata.brandingData.components.buttonPrimary.shadow
-                                      }}
-                                    >
-                                      Sample Button
-                                    </button>
-                                  </div>
-                                  {msg.metadata.brandingData.components?.buttonSecondary && (
-                                    <div>
-                                      <div className="text-xs text-gray-600 mb-6 font-medium">Secondary Button</div>
-                                      <button
-                                        className="px-16 py-8 text-sm font-medium"
-                                        style={{
-                                          backgroundColor: msg.metadata.brandingData.components.buttonSecondary.background,
-                                          color: msg.metadata.brandingData.components.buttonSecondary.textColor,
-                                          borderRadius: msg.metadata.brandingData.components.buttonSecondary.borderRadius,
-                                          boxShadow: msg.metadata.brandingData.components.buttonSecondary.shadow
-                                        }}
-                                      >
-                                        Sample Button
-                                      </button>
-                                    </div>
-                                  )}
-                                </div>
-                              </div>
-                            )}
-
-                            {/* Personality */}
-                            {msg.metadata.brandingData.personality && (
-                              <div className="text-sm">
-                                <span className="text-gray-600 font-medium">Personality:</span>{' '}
-                                <span className="font-semibold text-gray-900 capitalize">
-                                  {msg.metadata.brandingData.personality.tone} tone, {msg.metadata.brandingData.personality.energy} energy
-                                </span>
-                              </div>
-                            )}
-
-                            {/* Target Audience */}
-                            {msg.metadata.brandingData.personality?.targetAudience && (
-                              <div className="text-sm mt-8">
-                                <span className="text-gray-600 font-medium">Target:</span>{' '}
-                                <span className="text-gray-900">{msg.metadata.brandingData.personality.targetAudience}</span>
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Show applied files if this is an apply success message */}
-                      {msg.metadata?.appliedFiles && msg.metadata.appliedFiles.length > 0 && (
-                    <div className="mt-3 inline-block bg-gray-100 rounded-[10px] p-5">
-                      <div className="text-sm font-medium mb-3 text-gray-700">
-                        {msg.content.includes('Applied') ? 'Files Updated:' : 'Generated Files:'}
-                      </div>
-                      <div className="flex flex-wrap items-start gap-2">
-                        {msg.metadata.appliedFiles.map((filePath, fileIdx) => {
-                          const fileName = filePath.split('/').pop() || filePath;
-                          const fileExt = fileName.split('.').pop() || '';
-                          const fileType = fileExt === 'jsx' || fileExt === 'js' ? 'javascript' :
-                                          fileExt === 'css' ? 'css' :
-                                          fileExt === 'json' ? 'json' : 'text';
-
-                          return (
-                            <div
-                              key={`applied-${fileIdx}`}
-                              className="inline-flex items-center gap-1.5 px-6 py-1.5 bg-[#36322F] text-white rounded-[10px] text-sm animate-fade-in-up"
-                              style={{ animationDelay: `${fileIdx * 30}ms` }}
-                            >
-                              <span className={`inline-block w-1.5 h-1.5 rounded-full ${
-                                fileType === 'css' ? 'bg-blue-400' :
-                                fileType === 'javascript' ? 'bg-yellow-400' :
-                                fileType === 'json' ? 'bg-green-400' :
-                                'bg-gray-400'
-                              }`} />
-                              {fileName}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                  
-                      {/* Show generated files for completion messages - but only if no appliedFiles already shown */}
-                      {isGenerationComplete && generationProgress.files.length > 0 && idx === chatMessages.length - 1 && !msg.metadata?.appliedFiles && !chatMessages.some(m => m.metadata?.appliedFiles) && (
-                    <div className="mt-2 inline-block bg-gray-100 rounded-[10px] p-3">
-                      <div className="text-xs font-medium mb-1 text-gray-700">Generated Files:</div>
-                      <div className="flex flex-wrap items-start gap-1">
-                        {generationProgress.files.map((file, fileIdx) => (
-                          <div
-                            key={`complete-${fileIdx}`}
-                            className="inline-flex items-center gap-1.5 px-6 py-1.5 bg-[#36322F] text-white rounded-[10px] text-xs animate-fade-in-up"
-                            style={{ animationDelay: `${fileIdx * 30}ms` }}
-                          >
-                            <span className={`inline-block w-1.5 h-1.5 rounded-full ${
-                              file.type === 'css' ? 'bg-blue-400' :
-                              file.type === 'javascript' ? 'bg-yellow-400' :
-                              file.type === 'json' ? 'bg-green-400' :
-                              'bg-gray-400'
-                            }`} />
-                            {file.path.split('/').pop()}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                    </div>
-                    </div>
-                  </div>
-              );
-            })}
-            
-            {/* Code application progress */}
-            {codeApplicationState.stage && (
-              <CodeApplicationProgress state={codeApplicationState} />
-            )}
-            
-            {/* File generation progress - inline display (during generation) */}
-            {generationProgress.isGenerating && (
-              <div className="inline-block bg-gray-100 rounded-lg p-3">
-                <div className="text-sm font-medium mb-2 text-gray-700">
-                  {generationProgress.status}
-                </div>
-                <div className="flex flex-wrap items-start gap-1">
-                  {/* Show completed files */}
-                  {generationProgress.files.map((file, idx) => (
-                    <div
-                      key={`file-${idx}`}
-                      className="inline-flex items-center gap-1.5 px-6 py-1.5 bg-[#36322F] text-white rounded-[10px] text-xs animate-fade-in-up"
-                      style={{ animationDelay: `${idx * 30}ms` }}
-                    >
-                      <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
-                      </svg>
-                      {file.path.split('/').pop()}
-                    </div>
-                  ))}
-                  
-                  {/* Show current file being generated */}
-                  {generationProgress.currentFile && (
-                    <div className="flex items-center gap-1 px-2 py-1 bg-[#36322F]/70 text-white rounded-[10px] text-sm animate-pulse"
-                      style={{ animationDelay: `${generationProgress.files.length * 30}ms` }}>
-                      <div className="w-16 h-16 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                      {generationProgress.currentFile.path.split('/').pop()}
-                    </div>
-                  )}
-                </div>
-                
-                {/* Live streaming response display */}
-                {generationProgress.streamedCode && (
-                  <motion.div 
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: 'auto' }}
-                    exit={{ opacity: 0, height: 0 }}
-                    transition={{ duration: 0.3 }}
-                    className="mt-3 border-t border-gray-300 pt-3"
-                  >
-                    <div className="flex items-center gap-2 mb-2">
-                      <div className="flex items-center gap-1">
-                        <div className="w-3 h-3 bg-green-500 rounded-full animate-pulse" />
-                        <span className="text-xs font-medium text-gray-600">AI Response Stream</span>
-                      </div>
-                      <div className="flex-1 h-px bg-gradient-to-r from-gray-300 to-transparent" />
-                    </div>
-                    <div className="bg-gray-900 border border-gray-700 rounded max-h-128 overflow-y-auto scrollbar-hide">
-                      <SyntaxHighlighter
-                        language="jsx"
-                        style={vscDarkPlus}
-                        customStyle={{
-                          margin: 0,
-                          padding: '0.75rem',
-                          fontSize: '11px',
-                          lineHeight: '1.5',
-                          background: 'transparent',
-                          maxHeight: '8rem',
-                          overflow: 'hidden'
-                        }}
-                      >
-                        {(() => {
-                          const lastContent = generationProgress.streamedCode.slice(-1000);
-                          // Show the last part of the stream, starting from a complete tag if possible
-                          const startIndex = lastContent.indexOf('<');
-                          return startIndex !== -1 ? lastContent.slice(startIndex) : lastContent;
-                        })()}
-                      </SyntaxHighlighter>
-                      <span className="inline-block w-3 h-4 bg-orange-400 ml-3 mb-3 animate-pulse" />
-                    </div>
-                  </motion.div>
-                )}
-              </div>
-            )}
-          </div>
-
-          <div className="p-4 border-t border-border bg-background-base">
+          <div className="p-4 border-t border-border">
             <HeroInput
               value={aiChatInput}
-              onChange={setAiChatInput}
+              onChange={(value) => setAiChatInput(value)}
               onSubmit={sendChatMessage}
-              placeholder="Describe what you want to build..."
+              placeholder="Ask for changes or new components..."
               showSearchFeatures={false}
             />
           </div>
         </div>
 
-        {/* Right Panel - Preview or Generation (2/3 of remaining width) */}
-        <div className="flex-1 flex flex-col overflow-hidden">
-          <div className="px-3 pt-4 pb-4 bg-white border-b border-gray-200 flex justify-between items-center">
-            <div className="flex items-center gap-2">
-              {/* Toggle-style Code/View switcher */}
-              <div className="inline-flex bg-gray-100 border border-gray-200 rounded-md p-0.5">
-                <button
-                  onClick={() => setActiveTab('generation')}
-                  className={`px-3 py-1 rounded transition-all text-xs font-medium ${
-                    activeTab === 'generation' 
-                      ? 'bg-white text-gray-900 shadow-sm' 
-                      : 'bg-transparent text-gray-600 hover:text-gray-900'
-                  }`}
+        {/* Right Panel - Code Generation / Preview (2/3 of remaining width) */}
+        <main className="flex-[2] overflow-auto bg-[#0A0A0A] relative">
+          {/* Home Screen */}
+          <Suspense fallback={<div>Loading...</div>}>
+            {showHomeScreen && (
+              <div className={`absolute inset-0 z-20 transition-opacity duration-500 ${homeScreenFading ? 'opacity-0' : 'opacity-100'}`}>
+                <div 
+                  className="w-full h-full flex flex-col items-center justify-center bg-gray-900"
+                  onClick={(e) => {
+                    // Prevent clicks inside the form from closing the screen
+                    if ((e.target as HTMLElement).closest('form')) {
+                      return;
+                    }
+                    setHomeScreenFading(true);
+                    setTimeout(() => {
+                      setShowHomeScreen(false);
+                      setHomeScreenFading(false);
+                    }, 500);
+                  }}
                 >
-                  <div className="flex items-center gap-1.5">
-                    <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
-                    </svg>
-                    <span>Code</span>
-                  </div>
-                </button>
+                                                      <div className="max-w-2xl w-full" onClick={e => e.stopPropagation()}>
+                                                        <form onSubmit={handleHomeScreenSubmit}>
+                                                                                <HeroInput
+                                                                                  value={homeTextInput}
+                                                                                  onChange={(value) => setHomeTextInput(value)}
+                                                                                  onSubmit={() => {}}
+                                                                                  placeholder="Describe the application you want to build..."
+                                                                                />                                                        </form>
+                                                      </div>                </div>
+              </div>
+            )}
+          </Suspense>
+
+          {/* Main content area */}
+          <div className="w-full h-full relative">
+            {/* Tabs */}
+            <div className="absolute top-0 left-0 right-0 z-10 flex items-center justify-center">
+              <div className="inline-flex items-center bg-white/10 backdrop-blur-sm p-1 rounded-lg mt-4">
                 <button
                   onClick={() => setActiveTab('preview')}
-                  className={`px-3 py-1 rounded transition-all text-xs font-medium ${
-                    activeTab === 'preview' 
-                      ? 'bg-white text-gray-900 shadow-sm' 
-                      : 'bg-transparent text-gray-600 hover:text-gray-900'
+                  className={`px-4 py-1.5 text-sm rounded-md transition-colors ${
+                    activeTab === 'preview' ? 'bg-white text-gray-900 font-medium' : 'text-white/80 hover:bg-white/10'
                   }`}
                 >
-                  <div className="flex items-center gap-1.5">
-                    <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                    </svg>
-                    <span>View</span>
-                  </div>
+                  Preview
+                </button>
+                <button
+                  onClick={() => setActiveTab('generation')}
+                  className={`px-4 py-1.5 text-sm rounded-md transition-colors ${
+                    activeTab === 'generation' ? 'bg-white text-gray-900 font-medium' : 'text-white/80 hover:bg-white/10'
+                  }`}
+                >
+                  Generation
                 </button>
               </div>
             </div>
-            <div className="flex gap-2 items-center">
-              {/* Files generated count */}
-              {activeTab === 'generation' && !generationProgress.isEdit && generationProgress.files.length > 0 && (
-                <div className="text-gray-500 text-xs font-medium">
-                  {generationProgress.files.length} files generated
-                </div>
-              )}
-              
-              {/* Live Code Generation Status */}
-              {activeTab === 'generation' && generationProgress.isGenerating && (
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-gray-100 border border-gray-200 rounded-md text-xs font-medium text-gray-700">
-                  <div className="w-1.5 h-1.5 bg-green-500 rounded-full animate-pulse" />
-                  {generationProgress.isEdit ? 'Editing code' : 'Live generation'}
-                </div>
-              )}
-              
-              {/* Sandbox Status Indicator */}
-              {sandboxData && (
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-gray-100 border border-gray-200 rounded-md text-xs font-medium text-gray-700">
-                  <div className="w-1.5 h-1.5 bg-green-500 rounded-full" />
-                  Sandbox active
-                </div>
-              )}
-              
-              {/* Open in new tab button */}
-              {sandboxData && (
-                <a 
-                  href={sandboxData.url} 
-                  target="_blank" 
-                  rel="noopener noreferrer"
-                  title="Open in new tab"
-                  className="p-1.5 rounded-md transition-all text-gray-600 hover:text-gray-900 hover:bg-gray-100"
-                >
-                  <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
-                  </svg>
-                </a>
-              )}
-            </div>
-          </div>
-          <div className="flex-1 relative overflow-hidden">
+
             {renderMainContent()}
           </div>
-        </div>
+        </main>
       </div>
-
-
-
-
     </div>
     </HeaderProvider>
   );
 }
 
-export default function Page() {
+function GenerationPage() {
   return (
-    <Suspense fallback={<div className="flex items-center justify-center min-h-screen">Loading...</div>}>
+    <Suspense fallback={<div>Loading...</div>}>
       <AISandboxPage />
     </Suspense>
   );
 }
+
+export default GenerationPage;

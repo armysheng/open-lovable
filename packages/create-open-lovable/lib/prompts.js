@@ -153,6 +153,7 @@ export function getEnvPrompts(provider) {
     choices: [
       { name: 'Anthropic (Claude)', value: 'anthropic' },
       { name: 'OpenAI (GPT)', value: 'openai' },
+      { name: 'Moonshot (Kimi)', value: 'moonshot' },
       { name: 'Google (Gemini)', value: 'gemini' },
       { name: 'Groq', value: 'groq' }
     ]
@@ -170,6 +171,13 @@ export function getEnvPrompts(provider) {
     name: 'openaiApiKey',
     message: 'OpenAI API key:',
     when: (answers) => answers.aiProviders && answers.aiProviders.includes('openai')
+  });
+
+  prompts.push({
+    type: 'input',
+    name: 'moonshotApiKey',
+    message: 'Moonshot API key:',
+    when: (answers) => answers.aiProviders && answers.aiProviders.includes('moonshot')
   });
 
   prompts.push({

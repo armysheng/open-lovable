@@ -103,7 +103,7 @@ export default function SandboxPreview({
             src={previewUrl}
             className="w-full h-[600px] bg-white"
             title={`${type} preview`}
-            sandbox="allow-scripts allow-same-origin allow-forms"
+            sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
           />
         )}
       </div>
